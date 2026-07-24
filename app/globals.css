@@ -1410,6 +1410,123 @@ code {
   font-size: 8px;
 }
 
+.payroll-number-input {
+  width: 78px;
+  border: 1px solid #cfdbd6;
+  border-radius: 7px;
+  background: #fff;
+  padding: 7px 8px;
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+}
+
+.payroll-number-input:focus,
+.advanced-payroll input:focus,
+.advanced-payroll select:focus {
+  border-color: var(--teal);
+  outline: 2px solid rgba(18, 125, 103, 0.12);
+}
+
+.encryption-error {
+  margin: -5px 0 0;
+  border: 1px solid #efc9c9;
+  border-radius: 9px;
+  background: #fff2f2;
+  padding: 10px 12px;
+}
+
+.advanced-payroll {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+  padding: 0 17px;
+}
+
+.advanced-payroll summary {
+  padding: 15px 0;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.advanced-payroll-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 15px 0 18px;
+}
+
+.advanced-payroll article {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  border: 1px solid #e4eae7;
+  border-radius: 10px;
+  background: #f9fbfa;
+  padding: 12px;
+}
+
+.advanced-payroll article > strong {
+  grid-column: 1 / -1;
+  font-size: 10px;
+}
+
+.advanced-payroll label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.advanced-payroll input,
+.advanced-payroll select {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #d5ded9;
+  border-radius: 7px;
+  background: #fff;
+  padding: 7px;
+  color: var(--ink);
+  font-size: 9px;
+}
+
+.payroll-totals {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+}
+
+.payroll-totals > div {
+  border-left: 1px solid var(--line);
+  padding: 15px;
+}
+
+.payroll-totals > div:first-child {
+  border-left: 0;
+}
+
+.payroll-totals small,
+.payroll-totals strong {
+  display: block;
+}
+
+.payroll-totals small {
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.payroll-totals strong {
+  margin-top: 5px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
 .mini-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -2318,6 +2435,76 @@ code {
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.28);
 }
 
+.calculation-card {
+  width: min(100%, 980px);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.calculation-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  margin-top: 20px;
+}
+
+.calculation-group {
+  display: grid;
+  align-content: start;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 13px;
+}
+
+.calculation-group h3 {
+  margin: 0 0 8px;
+  font-size: 11px;
+}
+
+.calculation-group span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #edf0ee;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.calculation-group span b {
+  color: var(--ink);
+}
+
+.calculation-group .calculation-total {
+  color: var(--ink);
+  font-weight: 900;
+}
+
+.formula-note {
+  margin-top: 14px;
+  border-radius: 10px;
+  background: #f2f7f5;
+  padding: 13px;
+}
+
+.formula-note strong {
+  font-size: 10px;
+}
+
+.formula-note p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.proof-hash {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+  color: var(--teal);
+  font-size: 8px;
+}
+
 .modal-heading {
   display: flex;
   align-items: flex-start;
@@ -2465,6 +2652,10 @@ code {
     grid-template-columns: 1fr;
   }
 
+  .advanced-payroll-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .architecture-flow {
     grid-template-columns: 1fr;
     gap: 9px;
@@ -2541,6 +2732,10 @@ code {
   .security-grid {
     grid-template-columns: 1fr;
   }
+
+  .calculation-columns {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 650px) {
@@ -2575,8 +2770,19 @@ code {
   .metric-grid,
   .report-grid,
   .mini-grid,
-  .role-grid {
+  .role-grid,
+  .advanced-payroll-grid,
+  .payroll-totals {
     grid-template-columns: 1fr;
+  }
+
+  .payroll-totals > div {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .payroll-totals > div:first-child {
+    border-top: 0;
   }
 
   .workflow-track small {

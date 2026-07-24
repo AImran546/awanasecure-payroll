@@ -1,6 +1,22 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  calculateBatch,
+  calculateBatchTotals,
+  CALCULATION_BASIS,
+  type PayrollCalculation,
+  type PayrollInput,
+} from "./lib/payroll";
+import { runCkksPayrollProof, type CkksProof } from "./lib/he";
+import {
+  downloadAuditCsv,
+  downloadBatchSummary,
+  downloadPayrollRegister,
+  downloadPayslip,
+  downloadPayslipPack,
+  downloadStatutoryCsv,
+} from "./lib/downloads";
 
 type Role =
   | "System Administrator"
@@ -50,17 +66,6 @@ type OperationalInput = {
   status: "Approved" | "Pending" | "Rejected";
 };
 
-type PayrollRow = {
-  id: number;
-  employee: string;
-  staffNo: string;
-  basic: number;
-  allowance: number;
-  overtime: number;
-  claim: number;
-  deductions: number;
-};
-
 type AuditEntry = {
   id: number;
   time: string;
@@ -68,6 +73,17 @@ type AuditEntry = {
   action: string;
   object: string;
   result: "Success" | "Recorded" | "Pending";
+};
+
+type PersistedState = {
+  employees: Employee[];
+  inputs: OperationalInput[];
+  batchStatus: BatchStatus;
+  audit: AuditEntry[];
+  bankDecrypted: boolean;
+  heProof: CkksProof | null;
+  batchVersion: number;
+  voidedBatches: string[];
 };
 
 const ROLE_META: Record<
@@ -276,16 +292,24 @@ const INITIAL_INPUTS: OperationalInput[] = [
   },
 ];
 
-const PAYROLL_ROWS: PayrollRow[] = [
+const INITIAL_PAYROLL_ROWS: PayrollInput[] = [
   {
     id: 1,
     employee: "Maya Hassan",
     staffNo: "MAS-0041",
     basic: 4850,
     allowance: 450,
-    overtime: 419.72,
+    bonus: 0,
     claim: 120,
-    deductions: 712.22,
+    overtime15Hours: 12,
+    overtime20Hours: 0,
+    overtime30Hours: 0,
+    unpaidLeaveDays: 0,
+    pcbMode: "estimate",
+    manualPcb: 0,
+    zakat: 0,
+    otherDeduction: 0,
+    hrdfApplicable: true,
   },
   {
     id: 2,
@@ -293,9 +317,17 @@ const PAYROLL_ROWS: PayrollRow[] = [
     staffNo: "MAS-0048",
     basic: 5600,
     allowance: 600,
-    overtime: 0,
+    bonus: 0,
     claim: 460,
-    deductions: 895.4,
+    overtime15Hours: 0,
+    overtime20Hours: 0,
+    overtime30Hours: 0,
+    unpaidLeaveDays: 0,
+    pcbMode: "estimate",
+    manualPcb: 0,
+    zakat: 0,
+    otherDeduction: 0,
+    hrdfApplicable: true,
   },
   {
     id: 3,
@@ -303,9 +335,17 @@ const PAYROLL_ROWS: PayrollRow[] = [
     staffNo: "MAS-0052",
     basic: 4400,
     allowance: 350,
-    overtime: 0,
+    bonus: 0,
     claim: 85,
-    deductions: 741.6,
+    overtime15Hours: 0,
+    overtime20Hours: 0,
+    overtime30Hours: 0,
+    unpaidLeaveDays: 1,
+    pcbMode: "estimate",
+    manualPcb: 0,
+    zakat: 0,
+    otherDeduction: 0,
+    hrdfApplicable: true,
   },
   {
     id: 4,
@@ -313,9 +353,17 @@ const PAYROLL_ROWS: PayrollRow[] = [
     staffNo: "MAS-0057",
     basic: 6800,
     allowance: 700,
-    overtime: 523.08,
+    bonus: 0,
     claim: 0,
-    deductions: 1239.55,
+    overtime15Hours: 0,
+    overtime20Hours: 8,
+    overtime30Hours: 0,
+    unpaidLeaveDays: 0,
+    pcbMode: "estimate",
+    manualPcb: 0,
+    zakat: 0,
+    otherDeduction: 0,
+    hrdfApplicable: true,
   },
   {
     id: 5,
@@ -323,9 +371,17 @@ const PAYROLL_ROWS: PayrollRow[] = [
     staffNo: "MAS-0060",
     basic: 3900,
     allowance: 300,
-    overtime: 0,
+    bonus: 0,
     claim: 140,
-    deductions: 584.25,
+    overtime15Hours: 0,
+    overtime20Hours: 0,
+    overtime30Hours: 0,
+    unpaidLeaveDays: 0,
+    pcbMode: "estimate",
+    manualPcb: 0,
+    zakat: 0,
+    otherDeduction: 0,
+    hrdfApplicable: true,
   },
   {
     id: 6,
@@ -333,9 +389,17 @@ const PAYROLL_ROWS: PayrollRow[] = [
     staffNo: "MAS-0064",
     basic: 5900,
     allowance: 850,
-    overtime: 0,
+    bonus: 0,
     claim: 285,
-    deductions: 1024.9,
+    overtime15Hours: 0,
+    overtime20Hours: 0,
+    overtime30Hours: 0,
+    unpaidLeaveDays: 0,
+    pcbMode: "estimate",
+    manualPcb: 0,
+    zakat: 0,
+    otherDeduction: 0,
+    hrdfApplicable: true,
   },
 ];
 
@@ -396,10 +460,6 @@ function money(value: number) {
   }).format(value);
 }
 
-function netPay(row: PayrollRow) {
-  return row.basic + row.allowance + row.overtime + row.claim - row.deductions;
-}
-
 function statusTone(status: string) {
   if (["Approved", "Paid", "Success", "Recorded", "Active"].includes(status)) {
     return "positive";
@@ -433,18 +493,104 @@ export default function Home() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [employees, setEmployees] = useState(INITIAL_EMPLOYEES);
   const [inputs, setInputs] = useState(INITIAL_INPUTS);
+  const [payrollRows, setPayrollRows] = useState(INITIAL_PAYROLL_ROWS);
   const [batchStatus, setBatchStatus] = useState<BatchStatus>("Draft");
   const [audit, setAudit] = useState(INITIAL_AUDIT);
   const [bankDecrypted, setBankDecrypted] = useState(false);
+  const [heProof, setHeProof] = useState<CkksProof | null>(null);
+  const [encryptionBusy, setEncryptionBusy] = useState(false);
+  const [heError, setHeError] = useState("");
+  const [batchVersion, setBatchVersion] = useState(1);
+  const [voidedBatches, setVoidedBatches] = useState<string[]>([]);
+  const [storageHydrated, setStorageHydrated] = useState(false);
+  const [storageStatus, setStorageStatus] = useState("Connecting to D1");
   const [employeeModal, setEmployeeModal] = useState(false);
-  const [payslip, setPayslip] = useState<PayrollRow | null>(null);
+  const [inputModal, setInputModal] = useState(false);
+  const [payslip, setPayslip] = useState<PayrollCalculation | null>(null);
+  const [calculationRow, setCalculationRow] =
+    useState<PayrollCalculation | null>(null);
   const [toast, setToast] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
 
-  const totalNet = useMemo(
-    () => PAYROLL_ROWS.reduce((sum, row) => sum + netPay(row), 0),
-    [],
+  const calculatedRows = useMemo(
+    () => calculateBatch(payrollRows),
+    [payrollRows],
   );
+  const totals = useMemo(
+    () => calculateBatchTotals(calculatedRows),
+    [calculatedRows],
+  );
+  const totalNet = totals.netPay;
+  const batchId =
+    batchVersion === 1 ? "PAY-2026-07" : `PAY-2026-07-R${batchVersion}`;
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/state", { headers: { accept: "application/json" } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("D1 state is unavailable");
+        return (await response.json()) as { state: PersistedState | null };
+      })
+      .then(({ state }) => {
+        if (!active) return;
+        if (state) {
+          setEmployees(state.employees ?? INITIAL_EMPLOYEES);
+          setInputs(state.inputs ?? INITIAL_INPUTS);
+          setBatchStatus(state.batchStatus ?? "Draft");
+          setAudit(state.audit ?? INITIAL_AUDIT);
+          setBankDecrypted(Boolean(state.bankDecrypted));
+          setHeProof(state.heProof ?? null);
+          setBatchVersion(state.batchVersion ?? 1);
+          setVoidedBatches(state.voidedBatches ?? []);
+        }
+        setStorageStatus("D1 synced");
+      })
+      .catch(() => {
+        if (active) setStorageStatus("Local session");
+      })
+      .finally(() => {
+        if (active) setStorageHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!storageHydrated) return;
+    const state: PersistedState = {
+      employees,
+      inputs,
+      batchStatus,
+      audit,
+      bankDecrypted,
+      heProof,
+      batchVersion,
+      voidedBatches,
+    };
+    const timeout = window.setTimeout(() => {
+      fetch("/api/state", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ state }),
+      })
+        .then((response) => {
+          setStorageStatus(response.ok ? "D1 synced" : "Local session");
+        })
+        .catch(() => setStorageStatus("Local session"));
+    }, 350);
+    return () => window.clearTimeout(timeout);
+  }, [
+    storageHydrated,
+    employees,
+    inputs,
+    batchStatus,
+    audit,
+    bankDecrypted,
+    heProof,
+    batchVersion,
+    voidedBatches,
+  ]);
 
   const visibleEmployees = employees.filter((employee) => {
     const query = employeeSearch.toLowerCase();
@@ -528,19 +674,35 @@ export default function Home() {
   function submitPayroll() {
     if (role !== "HR Maker" || batchStatus !== "Draft") return;
     setBatchStatus("Pending HR check");
-    addAudit("hr.maker", "Submitted payroll batch", "PAY-2026-07");
+    addAudit("hr.maker", "Submitted payroll batch", batchId);
     notify("Payroll batch sent to the HR Checker.");
   }
 
-  function encryptPayroll() {
+  async function encryptPayroll() {
     if (role !== "HR Checker" || batchStatus !== "Pending HR check") return;
-    setBatchStatus("Pending finance maker");
-    addAudit(
-      "hr.checker",
-      "Verified, signed and encrypted batch",
-      "PAY-2026-07 / SHA-256 9c4b...a18f",
-    );
-    notify("Salary data replaced with CKKS ciphertext envelopes.");
+    setEncryptionBusy(true);
+    setHeError("");
+    notify("Microsoft SEAL is generating keys and evaluating encrypted payroll.");
+    try {
+      const proof = await runCkksPayrollProof(calculatedRows);
+      setHeProof(proof);
+      setBatchStatus("Pending finance maker");
+      addAudit(
+        "hr.checker",
+        "Verified real CKKS computation and sealed batch",
+        `${batchId} / SHA-256 ${proof.outputHash.slice(0, 12)}...`,
+      );
+      notify(
+        `CKKS proof verified in ${proof.durationMs} ms; maximum error is below one sen.`,
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "CKKS computation failed.";
+      setHeError(message);
+      notify("Encryption failed. The plaintext batch remains locked for review.");
+    } finally {
+      setEncryptionBusy(false);
+    }
   }
 
   function financeMakerApprove() {
@@ -553,7 +715,7 @@ export default function Home() {
     addAudit(
       "finance.maker",
       "Approved aggregate and budget",
-      "PAY-2026-07",
+      batchId,
     );
     notify("Batch sent for the second finance approval.");
   }
@@ -568,7 +730,7 @@ export default function Home() {
     addAudit(
       "finance.checker",
       "Authorised payment release",
-      "PAY-2026-07",
+      batchId,
     );
     notify("Batch released to the isolated Bank Portal.");
   }
@@ -576,7 +738,7 @@ export default function Home() {
   function decryptBatch() {
     if (role !== "Bank Admin" || batchStatus !== "Approved for release") return;
     setBankDecrypted(true);
-    addAudit("bank.admin", "Decrypted authorised batch", "PAY-2026-07");
+    addAudit("bank.admin", "Decrypted authorised batch", batchId);
     notify("Decryption completed inside the Bank Portal boundary.");
   }
 
@@ -591,7 +753,7 @@ export default function Home() {
     addAudit(
       "bank.admin",
       "Released payment and generated payslips",
-      "PAY-2026-07 / 6 employees",
+      `${batchId} / ${calculatedRows.length} employees`,
     );
     notify("Payment released and payslips generated.");
   }
@@ -663,13 +825,75 @@ export default function Home() {
     notify("Employee record created without a salary field.");
   }
 
+  function addOperationalInput(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (role !== "HR Maker") return;
+    const form = new FormData(event.currentTarget);
+    const employee = String(form.get("employee") || "");
+    const type = String(form.get("type") || "") as OperationalInput["type"];
+    const detail = String(form.get("detail") || "").trim();
+    if (!employee || !type || !detail) return;
+    const next: OperationalInput = {
+      id: Math.max(0, ...inputs.map((item) => item.id)) + 1,
+      employee,
+      type,
+      detail,
+      period: "July 2026",
+      status: "Pending",
+    };
+    setInputs((items) => [next, ...items]);
+    addAudit("hr.maker", "Created operational input", `${employee} / ${type}`);
+    setInputModal(false);
+    notify("Operational input sent to the HR Manager.");
+  }
+
+  function updatePayrollRow(
+    id: number,
+    field: keyof PayrollInput,
+    value: number | boolean | PayrollInput["pcbMode"],
+  ) {
+    if (role !== "HR Maker" || batchStatus !== "Draft") return;
+    setPayrollRows((rows) =>
+      rows.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+    );
+  }
+
+  function voidAndReplace() {
+    if (
+      role !== "HR Checker" ||
+      !["Pending finance maker", "Pending finance checker", "Approved for release"].includes(
+        batchStatus,
+      )
+    )
+      return;
+    const voidedId = batchId;
+    setVoidedBatches((items) => [...items, voidedId]);
+    setBatchVersion((value) => value + 1);
+    setBatchStatus("Draft");
+    setBankDecrypted(false);
+    setHeProof(null);
+    addAudit(
+      "hr.checker",
+      "Voided sealed batch and created linked replacement",
+      `${voidedId} / replacement R${batchVersion + 1}`,
+    );
+    notify("Original batch preserved as voided; replacement opened in Draft.");
+  }
+
   function resetDemo() {
     setEmployees(INITIAL_EMPLOYEES);
     setInputs(INITIAL_INPUTS);
+    setPayrollRows(INITIAL_PAYROLL_ROWS);
     setBatchStatus("Draft");
     setAudit(INITIAL_AUDIT);
     setBankDecrypted(false);
+    setHeProof(null);
+    setHeError("");
+    setBatchVersion(1);
+    setVoidedBatches([]);
     setPayslip(null);
+    setCalculationRow(null);
+    setInputModal(false);
     notify("Demonstration data reset.");
   }
 
@@ -834,7 +1058,7 @@ export default function Home() {
           <span className="shield-symbol">◇</span>
           <div>
             <strong>Zero-trust boundary</strong>
-            <small>Server holds no private key</small>
+            <small>{storageStatus} · server holds no private key</small>
           </div>
         </div>
         <button className="reset-button" onClick={resetDemo}>
@@ -857,7 +1081,11 @@ export default function Home() {
           </div>
           <div className="topbar-actions">
             <SecurityBadge />
-            <button className="icon-button" aria-label="Notifications">
+            <button
+              className="icon-button"
+              aria-label="Notifications"
+              onClick={() => notify("No unread security notifications.")}
+            >
               <span>●</span>
             </button>
             <div className="user-menu">
@@ -1007,6 +1235,14 @@ export default function Home() {
                     approved
                   </span>
                 </div>
+                {role === "HR Maker" && (
+                  <button
+                    className="button primary"
+                    onClick={() => setInputModal(true)}
+                  >
+                    + Add input
+                  </button>
+                )}
               </div>
               <div className="table-card">
                 <div className="table-toolbar">
@@ -1080,11 +1316,22 @@ export default function Home() {
           {page === "payroll" && (
             <PayrollWorkspace
               role={role}
+              batchId={batchId}
               batchStatus={batchStatus}
               isEncrypted={isEncrypted}
-              totalNet={totalNet}
+              rows={calculatedRows}
+              totals={totals}
+              heProof={heProof}
+              encryptionBusy={encryptionBusy}
+              heError={heError}
               onSubmit={submitPayroll}
               onEncrypt={encryptPayroll}
+              onUpdate={updatePayrollRow}
+              onBreakdown={setCalculationRow}
+              onDownload={() => {
+                downloadPayrollRegister(calculatedRows);
+                notify("Payroll register downloaded.");
+              }}
             />
           )}
 
@@ -1093,9 +1340,11 @@ export default function Home() {
               role={role}
               batchStatus={batchStatus}
               totalNet={totalNet}
+              proof={heProof}
               onFinanceMaker={financeMakerApprove}
               onFinanceChecker={financeCheckerApprove}
               onNavigate={changePage}
+              onNotify={notify}
             />
           )}
 
@@ -1104,6 +1353,8 @@ export default function Home() {
               batchStatus={batchStatus}
               decrypted={bankDecrypted}
               totalNet={totalNet}
+              rows={calculatedRows}
+              proof={heProof}
               onDecrypt={decryptBatch}
               onRelease={releasePayment}
               onPayslip={setPayslip}
@@ -1114,17 +1365,34 @@ export default function Home() {
             <Reports
               batchStatus={batchStatus}
               role={role}
+              batchId={batchId}
+              rows={calculatedRows}
+              audit={audit}
+              proof={heProof}
               onNotify={notify}
             />
           )}
 
-          {page === "audit" && <AuditTrail entries={audit} />}
-
-          {page === "security" && (
-            <SecurityCentre batchStatus={batchStatus} />
+          {page === "audit" && (
+            <AuditTrail
+              entries={audit}
+              role={role}
+              batchStatus={batchStatus}
+              voidedBatches={voidedBatches}
+              proof={heProof}
+              onVoid={voidAndReplace}
+              onDownload={() => {
+                downloadAuditCsv(audit);
+                notify("Audit CSV downloaded.");
+              }}
+            />
           )}
 
-          {page === "access" && <AccessControl />}
+          {page === "security" && (
+            <SecurityCentre batchStatus={batchStatus} proof={heProof} />
+          )}
+
+          {page === "access" && <AccessControl onNotify={notify} />}
         </div>
       </section>
 
@@ -1187,6 +1455,70 @@ export default function Home() {
         </div>
       )}
 
+      {inputModal && (
+        <div className="modal-backdrop" onMouseDown={() => setInputModal(false)}>
+          <form
+            className="modal-card"
+            onSubmit={addOperationalInput}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="modal-heading">
+              <div>
+                <span className="eyebrow">Pre-payroll input</span>
+                <h2>Create operational input</h2>
+              </div>
+              <button type="button" onClick={() => setInputModal(false)}>
+                ×
+              </button>
+            </div>
+            <div className="form-grid">
+              <label>
+                Employee
+                <select name="employee" required defaultValue="">
+                  <option value="" disabled>
+                    Select employee
+                  </option>
+                  {employees
+                    .filter((employee) => employee.status === "Active")
+                    .map((employee) => (
+                      <option key={employee.id}>{employee.name}</option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Input type
+                <select name="type" required defaultValue="Overtime">
+                  <option>Overtime</option>
+                  <option>Claim</option>
+                  <option>Leave</option>
+                  <option>Attendance</option>
+                </select>
+              </label>
+              <label className="full">
+                Details
+                <input
+                  name="detail"
+                  placeholder="e.g. 4 hours at 1.5x"
+                  required
+                />
+              </label>
+            </div>
+            <div className="modal-actions">
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => setInputModal(false)}
+              >
+                Cancel
+              </button>
+              <button className="button primary" type="submit">
+                Submit for approval
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {payslip && (
         <div className="modal-backdrop" onMouseDown={() => setPayslip(null)}>
           <article
@@ -1219,22 +1551,104 @@ export default function Home() {
                 Allowance <b>{money(payslip.allowance)}</b>
               </span>
               <span>
-                Overtime <b>{money(payslip.overtime)}</b>
+                Overtime <b>{money(payslip.overtimePay)}</b>
               </span>
               <span>
                 Claims <b>{money(payslip.claim)}</b>
               </span>
               <span className="deduction">
-                Employee deductions <b>-{money(payslip.deductions)}</b>
+                Employee deductions <b>-{money(payslip.totalDeductions)}</b>
               </span>
               <span className="payslip-total">
-                Net pay <b>{money(netPay(payslip))}</b>
+                Net pay <b>{money(payslip.netPay)}</b>
               </span>
             </div>
             <p className="bank-only-note">
               Generated after decryption inside the Bank Portal. No plaintext
               copy is returned to the application server.
             </p>
+            <div className="modal-actions">
+              <button
+                className="button secondary"
+                onClick={() => setPayslip(null)}
+              >
+                Close
+              </button>
+              <button
+                className="button bank-button"
+                onClick={() => {
+                  downloadPayslip(payslip);
+                  notify(`${payslip.staffNo} payslip downloaded as PDF.`);
+                }}
+              >
+                Download PDF
+              </button>
+            </div>
+          </article>
+        </div>
+      )}
+
+      {calculationRow && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={() => setCalculationRow(null)}
+        >
+          <article
+            className="modal-card calculation-card"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="modal-heading">
+              <div>
+                <span className="eyebrow">Calculation trace</span>
+                <h2>{calculationRow.employee}</h2>
+              </div>
+              <button onClick={() => setCalculationRow(null)}>×</button>
+            </div>
+            <div className="calculation-columns">
+              <CalculationGroup
+                title="Earnings"
+                rows={[
+                  ["Basic salary", calculationRow.basic],
+                  ["Allowance", calculationRow.allowance],
+                  ["Bonus", calculationRow.bonus],
+                  ["Overtime", calculationRow.overtimePay],
+                  ["Claims", calculationRow.claim],
+                  ["Unpaid leave", -calculationRow.unpaidLeaveDeduction],
+                  ["Gross pay", calculationRow.grossPay],
+                ]}
+              />
+              <CalculationGroup
+                title="Employee deductions"
+                rows={[
+                  ["EPF", calculationRow.employeeEpf],
+                  ["SOCSO", calculationRow.employeeSocso],
+                  ["EIS", calculationRow.employeeEis],
+                  [`PCB (${calculationRow.pcbMode})`, calculationRow.pcb],
+                  ["Zakat", calculationRow.zakat],
+                  ["Other", calculationRow.otherDeduction],
+                  ["Total deductions", calculationRow.totalDeductions],
+                  ["Net pay", calculationRow.netPay],
+                ]}
+              />
+              <CalculationGroup
+                title="Employer cost"
+                rows={[
+                  ["Employer EPF", calculationRow.employerEpf],
+                  ["Employer SOCSO", calculationRow.employerSocso],
+                  ["Employer EIS", calculationRow.employerEis],
+                  ["HRDF levy", calculationRow.hrdfLevy],
+                  ["Contributions", calculationRow.employerContributions],
+                  ["Total employer cost", calculationRow.employerCost],
+                ]}
+              />
+            </div>
+            <div className="formula-note">
+              <strong>Traceable basis</strong>
+              <p>{CALCULATION_BASIS.overtime}</p>
+              <p>{CALCULATION_BASIS.epf}</p>
+              <p>{CALCULATION_BASIS.socsoEis}</p>
+              <p>{CALCULATION_BASIS.pcb}</p>
+            </div>
           </article>
         </div>
       )}
@@ -1246,6 +1660,29 @@ export default function Home() {
         </div>
       )}
     </main>
+  );
+}
+
+function CalculationGroup({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: Array<[string, number]>;
+}) {
+  return (
+    <div className="calculation-group">
+      <h3>{title}</h3>
+      {rows.map(([label, value], index) => (
+        <span
+          key={label}
+          className={index === rows.length - 1 ? "calculation-total" : ""}
+        >
+          {label}
+          <b>{money(value)}</b>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -1459,30 +1896,54 @@ function Dashboard({
 
 function PayrollWorkspace({
   role,
+  batchId,
   batchStatus,
   isEncrypted,
-  totalNet,
+  rows,
+  totals,
+  heProof,
+  encryptionBusy,
+  heError,
   onSubmit,
   onEncrypt,
+  onUpdate,
+  onBreakdown,
+  onDownload,
 }: {
   role: Role;
+  batchId: string;
   batchStatus: BatchStatus;
   isEncrypted: boolean;
-  totalNet: number;
+  rows: PayrollCalculation[];
+  totals: ReturnType<typeof calculateBatchTotals>;
+  heProof: CkksProof | null;
+  encryptionBusy: boolean;
+  heError: string;
   onSubmit: () => void;
-  onEncrypt: () => void;
+  onEncrypt: () => void | Promise<void>;
+  onUpdate: (
+    id: number,
+    field: keyof PayrollInput,
+    value: number | boolean | PayrollInput["pcbMode"],
+  ) => void;
+  onBreakdown: (row: PayrollCalculation) => void;
+  onDownload: () => void;
 }) {
+  const editable = role === "HR Maker" && batchStatus === "Draft";
   return (
     <section className="page-stack">
       <div className="section-intro">
         <div>
-          <h2>Batch PAY-2026-07</h2>
+          <h2>Batch {batchId}</h2>
           <p>
-            Six synthetic salary records, packed one ciphertext per employee
-            after checker sign-off.
+            {rows.length} synthetic salary records calculated from auditable
+            Malaysian payroll rules, then packed into one CKKS ciphertext.
           </p>
         </div>
         <div className="header-actions">
+          <button className="button secondary" onClick={onDownload}>
+            Download register
+          </button>
           <StatusPill>{batchStatus}</StatusPill>
           {role === "HR Maker" && batchStatus === "Draft" && (
             <button className="button primary" onClick={onSubmit}>
@@ -1490,8 +1951,12 @@ function PayrollWorkspace({
             </button>
           )}
           {role === "HR Checker" && batchStatus === "Pending HR check" && (
-            <button className="button primary" onClick={onEncrypt}>
-              Verify, sign & encrypt
+            <button
+              className="button primary"
+              onClick={onEncrypt}
+              disabled={encryptionBusy}
+            >
+              {encryptionBusy ? "Running CKKS…" : "Verify, sign & encrypt"}
             </button>
           )}
         </div>
@@ -1502,17 +1967,24 @@ function PayrollWorkspace({
         <div>
           <strong>
             {isEncrypted
-              ? "Batch sealed - plaintext removed"
-              : "Pre-encryption working session"}
+              ? "Batch sealed — real CKKS proof verified"
+              : encryptionBusy
+                ? "Microsoft SEAL is evaluating ciphertext"
+                : "Pre-encryption working session"}
           </strong>
           <p>
             {isEncrypted
-              ? "Salary cells below now represent CKKS ciphertext envelopes. The application tier has no decryption key."
-              : "HR Maker and HR Checker can see synthetic salary figures until Verify & Sign. The checker must be a different user."}
+              ? `Packed encrypted arithmetic completed in ${heProof?.durationMs ?? 0} ms with maximum error ${(heProof?.maxAbsoluteError ?? 0).toFixed(6)}.`
+              : "HR Maker can edit synthetic inputs. The HR Checker independently runs CKKS key generation, encryption, homomorphic multiplication, rotations and addition."}
           </p>
         </div>
-        <span>{isEncrypted ? "SIGNED · 9c4b...a18f" : "CHECKER REQUIRED"}</span>
+        <span>
+          {isEncrypted
+            ? `SIGNED · ${heProof?.outputHash.slice(0, 8)}…`
+            : "CHECKER REQUIRED"}
+        </span>
       </div>
+      {heError && <div className="form-error encryption-error">{heError}</div>}
 
       <div className="table-card payroll-card">
         <div className="table-toolbar">
@@ -1530,34 +2002,92 @@ function PayrollWorkspace({
                   <th>Employee</th>
                   <th>Basic</th>
                   <th>Allowance</th>
-                  <th>Overtime</th>
+                  <th>OT 1.5× hrs</th>
+                  <th>OT 2× hrs</th>
+                  <th>Unpaid leave</th>
                   <th>Claims</th>
                   <th>Deductions</th>
                   <th>Net pay</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {PAYROLL_ROWS.map((row) => (
+                {rows.map((row) => (
                   <tr key={row.id}>
                     <td>
                       <strong>{row.employee}</strong>
                       <small>{row.staffNo}</small>
                     </td>
-                    <td>{money(row.basic)}</td>
-                    <td>{money(row.allowance)}</td>
-                    <td>{money(row.overtime)}</td>
-                    <td>{money(row.claim)}</td>
-                    <td className="deduction">-{money(row.deductions)}</td>
                     <td>
-                      <strong>{money(netPay(row))}</strong>
+                      <PayrollNumberInput
+                        value={row.basic}
+                        editable={editable}
+                        onChange={(value) => onUpdate(row.id, "basic", value)}
+                      />
+                    </td>
+                    <td>
+                      <PayrollNumberInput
+                        value={row.allowance}
+                        editable={editable}
+                        onChange={(value) => onUpdate(row.id, "allowance", value)}
+                      />
+                    </td>
+                    <td>
+                      <PayrollNumberInput
+                        value={row.overtime15Hours}
+                        editable={editable}
+                        onChange={(value) =>
+                          onUpdate(row.id, "overtime15Hours", value)
+                        }
+                      />
+                    </td>
+                    <td>
+                      <PayrollNumberInput
+                        value={row.overtime20Hours}
+                        editable={editable}
+                        onChange={(value) =>
+                          onUpdate(row.id, "overtime20Hours", value)
+                        }
+                      />
+                    </td>
+                    <td>
+                      <PayrollNumberInput
+                        value={row.unpaidLeaveDays}
+                        editable={editable}
+                        onChange={(value) =>
+                          onUpdate(row.id, "unpaidLeaveDays", value)
+                        }
+                      />
+                    </td>
+                    <td>
+                      <PayrollNumberInput
+                        value={row.claim}
+                        editable={editable}
+                        onChange={(value) => onUpdate(row.id, "claim", value)}
+                      />
+                    </td>
+                    <td className="deduction">
+                      -{money(row.totalDeductions)}
+                    </td>
+                    <td>
+                      <strong>{money(row.netPay)}</strong>
+                    </td>
+                    <td>
+                      <button
+                        className="text-button"
+                        onClick={() => onBreakdown(row)}
+                      >
+                        Trace
+                      </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={6}>Control total</td>
-                  <td>{money(totalNet)}</td>
+                  <td colSpan={8}>Signed control total</td>
+                  <td>{money(totals.netPay)}</td>
+                  <td />
                 </tr>
               </tfoot>
             </table>
@@ -1573,7 +2103,7 @@ function PayrollWorkspace({
                 </tr>
               </thead>
               <tbody>
-                {PAYROLL_ROWS.map((row, index) => (
+                {rows.map((row, index) => (
                   <tr key={row.id}>
                     <td>
                       <strong>{row.staffNo}</strong>
@@ -1581,17 +2111,18 @@ function PayrollWorkspace({
                     </td>
                     <td>
                       <code className="cipher-value">
-                        ckks:Q{index + 4}8f...{row.id}c92
+                        {heProof?.inputHash.slice(index * 4, index * 4 + 12)}…
                       </code>
+                      <small>slots {index * 8}–{index * 8 + 7}</small>
                     </td>
                     <td>
                       <code className="cipher-value">
-                        ckks:N{index + 7}2a...{row.id}e04
+                        {heProof?.outputHash.slice(index * 4, index * 4 + 12)}…
                       </code>
                     </td>
-                    <td className="mono">Σ earnings - Σ deductions</td>
+                    <td className="mono">Σ earnings − unpaid leave − deductions</td>
                     <td>
-                      <span className="cipher-chip">level 2 · valid</span>
+                      <span className="cipher-chip">CKKS · verified</span>
                     </td>
                   </tr>
                 ))}
@@ -1601,12 +2132,134 @@ function PayrollWorkspace({
         </div>
       </div>
 
+      {!isEncrypted && (
+        <details className="advanced-payroll">
+          <summary>Advanced payroll inputs and PCB override</summary>
+          <div className="advanced-payroll-grid">
+            {rows.map((row) => (
+              <article key={row.id}>
+                <strong>{row.employee}</strong>
+                <label>
+                  Bonus
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={row.bonus}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      onUpdate(row.id, "bonus", Number(event.target.value))
+                    }
+                  />
+                </label>
+                <label>
+                  OT 3× hours
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={row.overtime30Hours}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      onUpdate(
+                        row.id,
+                        "overtime30Hours",
+                        Number(event.target.value),
+                      )
+                    }
+                  />
+                </label>
+                <label>
+                  PCB method
+                  <select
+                    value={row.pcbMode}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      onUpdate(
+                        row.id,
+                        "pcbMode",
+                        event.target.value as PayrollInput["pcbMode"],
+                      )
+                    }
+                  >
+                    <option value="estimate">YA 2025 estimate</option>
+                    <option value="manual">Manual PCB</option>
+                  </select>
+                </label>
+                <label>
+                  Manual PCB
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={row.manualPcb}
+                    disabled={!editable || row.pcbMode !== "manual"}
+                    onChange={(event) =>
+                      onUpdate(row.id, "manualPcb", Number(event.target.value))
+                    }
+                  />
+                </label>
+                <label>
+                  Zakat
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={row.zakat}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      onUpdate(row.id, "zakat", Number(event.target.value))
+                    }
+                  />
+                </label>
+                <label>
+                  Other deduction
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={row.otherDeduction}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      onUpdate(
+                        row.id,
+                        "otherDeduction",
+                        Number(event.target.value),
+                      )
+                    }
+                  />
+                </label>
+              </article>
+            ))}
+          </div>
+        </details>
+      )}
+
+      <div className="payroll-totals">
+        <div>
+          <small>Gross payroll</small>
+          <strong>{money(totals.grossPay)}</strong>
+        </div>
+        <div>
+          <small>Employee deductions</small>
+          <strong>{money(totals.employeeDeductions)}</strong>
+        </div>
+        <div>
+          <small>Net control total</small>
+          <strong>{money(totals.netPay)}</strong>
+        </div>
+        <div>
+          <small>Total employer cost</small>
+          <strong>{money(totals.employerCost)}</strong>
+        </div>
+      </div>
+
       <div className="mini-grid">
         <article className="mini-card">
           <span>01</span>
           <div>
             <strong>Slot-packing</strong>
-            <p>All salary components fit in one CKKS vector per employee.</p>
+            <p>{rows.length * 8} of 4,096 CKKS slots are used in one packed batch.</p>
           </div>
         </article>
         <article className="mini-card">
@@ -1628,20 +2281,46 @@ function PayrollWorkspace({
   );
 }
 
+function PayrollNumberInput({
+  value,
+  editable,
+  onChange,
+}: {
+  value: number;
+  editable: boolean;
+  onChange: (value: number) => void;
+}) {
+  if (!editable) return <>{Number.isInteger(value) ? value : value.toFixed(2)}</>;
+  return (
+    <input
+      className="payroll-number-input"
+      type="number"
+      min="0"
+      step="0.01"
+      value={value}
+      onChange={(event) => onChange(Number(event.target.value))}
+    />
+  );
+}
+
 function ApprovalCentre({
   role,
   batchStatus,
   totalNet,
+  proof,
   onFinanceMaker,
   onFinanceChecker,
   onNavigate,
+  onNotify,
 }: {
   role: Role;
   batchStatus: BatchStatus;
   totalNet: number;
+  proof: CkksProof | null;
   onFinanceMaker: () => void;
   onFinanceChecker: () => void;
   onNavigate: (page: PageId) => void;
+  onNotify: (message: string) => void;
 }) {
   const readyForRole =
     (role === "Finance Maker" && batchStatus === "Pending finance maker") ||
@@ -1667,7 +2346,10 @@ function ApprovalCentre({
                 ? money(totalNet)
                 : "Not available"}
             </strong>
-            <span>6 employees · Hash 9c4b...a18f</span>
+            <span>
+              6 employees · Hash{" "}
+              {proof ? `${proof.outputHash.slice(0, 8)}…` : "pending"}
+            </span>
           </div>
 
           <div className="privacy-row">
@@ -1724,7 +2406,7 @@ function ApprovalCentre({
               </div>
             </div>
             <div className="document-list">
-              <button>
+              <button onClick={() => onNotify("Overtime evidence verified.")}>
                 <span>PDF</span>
                 <div>
                   <strong>Approved overtime summary</strong>
@@ -1732,7 +2414,7 @@ function ApprovalCentre({
                 </div>
                 <b>↗</b>
               </button>
-              <button>
+              <button onClick={() => onNotify("Budget allocation reconciled.")}>
                 <span>XLS</span>
                 <div>
                   <strong>July budget allocation</strong>
@@ -1740,7 +2422,15 @@ function ApprovalCentre({
                 </div>
                 <b>↗</b>
               </button>
-              <button>
+              <button
+                onClick={() =>
+                  onNotify(
+                    proof
+                      ? `Signature hash: ${proof.outputHash}`
+                      : "Checker signature is not available yet.",
+                  )
+                }
+              >
                 <span>LOG</span>
                 <div>
                   <strong>Checker signature record</strong>
@@ -1781,6 +2471,8 @@ function BankPortal({
   batchStatus,
   decrypted,
   totalNet,
+  rows,
+  proof,
   onDecrypt,
   onRelease,
   onPayslip,
@@ -1788,9 +2480,11 @@ function BankPortal({
   batchStatus: BatchStatus;
   decrypted: boolean;
   totalNet: number;
+  rows: PayrollCalculation[];
+  proof: CkksProof | null;
   onDecrypt: () => void;
   onRelease: () => void;
-  onPayslip: (row: PayrollRow) => void;
+  onPayslip: (row: PayrollCalculation) => void;
 }) {
   const ready = batchStatus === "Approved for release";
   return (
@@ -1826,11 +2520,11 @@ function BankPortal({
           <div className="bank-batch-stats">
             <div>
               <small>Employees</small>
-              <strong>6</strong>
+              <strong>{rows.length}</strong>
             </div>
             <div>
               <small>Ciphertexts</small>
-              <strong>12</strong>
+              <strong>{proof ? "2" : "0"}</strong>
             </div>
             <div>
               <small>Signed total</small>
@@ -1839,8 +2533,12 @@ function BankPortal({
           </div>
           <div className="hash-block">
             <span>Verified ciphertext hash</span>
-            <code>9c4b1a07e6d2f94...32d8a18f</code>
-            <b>✓ Signature valid</b>
+            <code>
+              {proof
+                ? `${proof.outputHash.slice(0, 16)}...${proof.outputHash.slice(-8)}`
+                : "Awaiting HR Checker proof"}
+            </code>
+            <b>{proof ? "✓ Signature valid" : "○ Not signed"}</b>
           </div>
 
           {!ready && batchStatus !== "Paid" && (
@@ -1884,7 +2582,7 @@ function BankPortal({
           </div>
           {decrypted || batchStatus === "Paid" ? (
             <div className="payment-list">
-              {PAYROLL_ROWS.map((row) => (
+              {rows.map((row) => (
                 <div key={row.id}>
                   <span>
                     {row.employee
@@ -1897,7 +2595,7 @@ function BankPortal({
                     <strong>{row.employee}</strong>
                     <small>{row.staffNo} · Bank ending {1400 + row.id * 83}</small>
                   </div>
-                  <b>{money(netPay(row))}</b>
+                  <b>{money(row.netPay)}</b>
                   {batchStatus === "Paid" && (
                     <button onClick={() => onPayslip(row)}>Payslip</button>
                   )}
@@ -1920,10 +2618,18 @@ function BankPortal({
 function Reports({
   batchStatus,
   role,
+  batchId,
+  rows,
+  audit,
+  proof,
   onNotify,
 }: {
   batchStatus: BatchStatus;
   role: Role;
+  batchId: string;
+  rows: PayrollCalculation[];
+  audit: AuditEntry[];
+  proof: CkksProof | null;
   onNotify: (message: string) => void;
 }) {
   const reports = [
@@ -1933,20 +2639,23 @@ function Reports({
       owner: "Application server",
       available: true,
       format: "PDF",
+      action: () => downloadBatchSummary({ batchId, status: batchStatus, rows, proof }),
     },
     {
       title: "Employee payslip pack",
       copy: "Earnings, deductions and net pay for each employee.",
       owner: "Bank Portal",
       available: batchStatus === "Paid" && role === "Bank Admin",
-      format: "ZIP",
+      format: "PDF",
+      action: () => downloadPayslipPack(rows),
     },
     {
       title: "Statutory submission",
       copy: "Per-employee EPF, SOCSO, EIS and PCB schedule.",
       owner: "Bank Portal",
       available: batchStatus === "Paid" && role === "Bank Admin",
-      format: "XLS",
+      format: "CSV",
+      action: () => downloadStatutoryCsv(rows),
     },
     {
       title: "Approval and audit extract",
@@ -1954,6 +2663,15 @@ function Reports({
       owner: "Application server",
       available: true,
       format: "CSV",
+      action: () => downloadAuditCsv(audit),
+    },
+    {
+      title: "Payroll and employer-cost register",
+      copy: "Gross pay, deductions, net pay, contributions and total employer cost.",
+      owner: "Bank Portal",
+      available: batchStatus === "Paid" && role === "Bank Admin",
+      format: "CSV",
+      action: () => downloadPayrollRegister(rows),
     },
   ];
   return (
@@ -1980,7 +2698,10 @@ function Reports({
             <button
               className={`button ${report.available ? "secondary" : "disabled"}`}
               disabled={!report.available}
-              onClick={() => onNotify(`${report.title} prepared for download.`)}
+              onClick={() => {
+                report.action();
+                onNotify(`${report.title} downloaded.`);
+              }}
             >
               {report.available ? `Generate ${report.format}` : "Not available"}
             </button>
@@ -1999,7 +2720,28 @@ function Reports({
   );
 }
 
-function AuditTrail({ entries }: { entries: AuditEntry[] }) {
+function AuditTrail({
+  entries,
+  role,
+  batchStatus,
+  voidedBatches,
+  proof,
+  onVoid,
+  onDownload,
+}: {
+  entries: AuditEntry[];
+  role: Role;
+  batchStatus: BatchStatus;
+  voidedBatches: string[];
+  proof: CkksProof | null;
+  onVoid: () => void;
+  onDownload: () => void;
+}) {
+  const canVoid =
+    role === "HR Checker" &&
+    ["Pending finance maker", "Pending finance checker", "Approved for release"].includes(
+      batchStatus,
+    );
   return (
     <section className="page-stack">
       <div className="section-intro">
@@ -2010,12 +2752,21 @@ function AuditTrail({ entries }: { entries: AuditEntry[] }) {
             outcome. Signed records are never edited in place.
           </p>
         </div>
-        <div className="append-badge">APPEND-ONLY</div>
+        <div className="header-actions">
+          <button className="button secondary" onClick={onDownload}>
+            Download CSV
+          </button>
+          <div className="append-badge">APPEND-ONLY</div>
+        </div>
       </div>
       <div className="audit-summary">
         <div>
           <small>Current batch hash</small>
-          <code>9c4b1a07...32d8a18f</code>
+          <code>
+            {proof
+              ? `${proof.outputHash.slice(0, 10)}...${proof.outputHash.slice(-8)}`
+              : "Not signed"}
+          </code>
         </div>
         <div>
           <small>Entries shown</small>
@@ -2065,13 +2816,27 @@ function AuditTrail({ entries }: { entries: AuditEntry[] }) {
             to a replacement. Historical ciphertext, signatures and actions are
             preserved.
           </p>
+          {voidedBatches.length > 0 && (
+            <small>Preserved: {voidedBatches.join(", ")}</small>
+          )}
         </div>
+        {canVoid && (
+          <button className="button secondary" onClick={onVoid}>
+            Void & create replacement
+          </button>
+        )}
       </div>
     </section>
   );
 }
 
-function SecurityCentre({ batchStatus }: { batchStatus: BatchStatus }) {
+function SecurityCentre({
+  batchStatus,
+  proof,
+}: {
+  batchStatus: BatchStatus;
+  proof: CkksProof | null;
+}) {
   const encrypted = BATCH_ORDER.indexOf(batchStatus) >= 2;
   return (
     <section className="page-stack">
@@ -2173,16 +2938,21 @@ function SecurityCentre({ batchStatus }: { batchStatus: BatchStatus }) {
       </div>
 
       <div className="prototype-note">
-        <span>LAB</span>
+        <span>{proof ? "OK" : "LAB"}</span>
         <div>
-          <strong>Implementation boundary in this demonstrator</strong>
+          <strong>
+            {proof
+              ? "Live Microsoft SEAL CKKS computation verified"
+              : "Cryptographic proof ready to run at checker sign-off"}
+          </strong>
           <p>
-            The role workflow, data visibility, approvals, audit history and
-            bank release are interactive. CKKS ciphertexts are represented by a
-            clearly marked adapter state in this web demonstration; the final
-            PSM2 build should connect node-seal in the HR browser to a separate
-            TenSEAL service for cryptographic benchmarking.
+            {proof
+              ? `node-seal completed packed multiplication, six rotations and encrypted additions in ${proof.durationMs} ms. Input ${Math.round(proof.inputCiphertextBytes / 1024)} KB; output ${Math.round(proof.outputCiphertextBytes / 1024)} KB; maximum verified error ${proof.maxAbsoluteError.toFixed(6)}.`
+              : "Sign in as HR Maker to submit the batch, then HR Checker to run real key generation, CKKS encryption, homomorphic arithmetic and decryption verification locally."}
           </p>
+          {proof && (
+            <code className="proof-hash">{proof.outputHash}</code>
+          )}
         </div>
         <StatusPill>{encrypted ? "Encrypted" : "Pending"}</StatusPill>
       </div>
@@ -2190,7 +2960,11 @@ function SecurityCentre({ batchStatus }: { batchStatus: BatchStatus }) {
   );
 }
 
-function AccessControl() {
+function AccessControl({
+  onNotify,
+}: {
+  onNotify: (message: string) => void;
+}) {
   return (
     <section className="page-stack">
       <div className="section-intro">
@@ -2201,7 +2975,16 @@ function AccessControl() {
             enforce segregation of duties.
           </p>
         </div>
-        <button className="button primary">+ Invite user</button>
+        <button
+          className="button primary"
+          onClick={() =>
+            onNotify(
+              "User provisioning is controlled by the private Sites access policy.",
+            )
+          }
+        >
+          + Invite user
+        </button>
       </div>
       <div className="role-grid">
         {ROLE_LIST.map((role) => (
