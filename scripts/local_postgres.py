@@ -64,11 +64,11 @@ def _run(argv: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
 
 def download_binaries() -> None:
     if list(BIN_ROOT.glob("*/bin/*")):
-        print(f"postgres binaries already present in {BIN_ROOT}")
+        print(f"postgres binaries already present in {BIN_ROOT}", flush=True)
         return
     staging = LOCAL_DB / "wheel"
     staging.mkdir(parents=True, exist_ok=True)
-    print(f"downloading {PG_WHEEL} ...")
+    print(f"downloading {PG_WHEEL} ...", flush=True)
     result = _run(
         [sys.executable, "-m", "pip", "download", PG_WHEEL, "--no-deps", "-d", str(staging)]
     )
@@ -95,23 +95,23 @@ def download_binaries() -> None:
         raise SystemExit("The wheel did not contain a PostgreSQL archive.")
 
     BIN_ROOT.mkdir(parents=True, exist_ok=True)
-    print(f"extracting {archives[0].name} ...")
+    print(f"extracting {archives[0].name} ...", flush=True)
     with tarfile.open(archives[0]) as archive:
         archive.extractall(BIN_ROOT, filter="data")
     shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(extract, ignore_errors=True)
-    print(f"postgres binaries ready in {BIN_ROOT}")
+    print(f"postgres binaries ready in {BIN_ROOT}", flush=True)
 
 
 def initdb(port: int, password: str) -> None:
     if (DATA_DIR / "PG_VERSION").exists():
-        print(f"data directory already initialised at {DATA_DIR}")
+        print(f"data directory already initialised at {DATA_DIR}", flush=True)
         return
     DATA_DIR.parent.mkdir(parents=True, exist_ok=True)
     pwfile = LOCAL_DB / "initdb.pw"
     pwfile.write_text(password, encoding="utf-8")
     try:
-        print("running initdb (this takes a minute) ...")
+        print("running initdb (this takes a minute) ...", flush=True)
         result = _run(
             [
                 str(_bin("initdb")),
@@ -126,7 +126,7 @@ def initdb(port: int, password: str) -> None:
             raise SystemExit(f"initdb failed:\n{result.stdout}\n{result.stderr}")
     finally:
         pwfile.unlink(missing_ok=True)
-    print(f"initialised {DATA_DIR}")
+    print(f"initialised {DATA_DIR}", flush=True)
 
 
 def is_running() -> bool:
@@ -138,7 +138,7 @@ def is_running() -> bool:
 
 def start(port: int) -> None:
     if is_running():
-        print("postgres is already running")
+        print("postgres is already running", flush=True)
         return
     result = _run(
         [
@@ -153,7 +153,7 @@ def start(port: int) -> None:
         raise SystemExit(f"could not start postgres:\n{result.stdout}\n{result.stderr}")
     for _ in range(30):
         if is_running():
-            print(f"postgres listening on 127.0.0.1:{port}")
+            print(f"postgres listening on 127.0.0.1:{port}", flush=True)
             return
         time.sleep(1)
     raise SystemExit(f"postgres did not come up; see {LOG_FILE}")
@@ -161,10 +161,10 @@ def start(port: int) -> None:
 
 def stop() -> None:
     if not is_running():
-        print("postgres is not running")
+        print("postgres is not running", flush=True)
         return
     result = _run([str(_bin("pg_ctl")), "-D", str(DATA_DIR), "-m", "fast", "stop"])
-    print(result.stdout.strip() or "stopped")
+    print(result.stdout.strip() or "stopped", flush=True)
 
 
 def create_databases(port: int, password: str) -> None:
@@ -177,7 +177,7 @@ def create_databases(port: int, password: str) -> None:
             env=env,
         )
         if exists.stdout.strip() == "1":
-            print(f"database {name} already exists")
+            print(f"database {name} already exists", flush=True)
             continue
         created = _run(
             [psql, "-h", "127.0.0.1", "-p", str(port), "-U", DEFAULT_USER,
@@ -186,7 +186,7 @@ def create_databases(port: int, password: str) -> None:
         )
         if created.returncode != 0:
             raise SystemExit(f"could not create {name}:\n{created.stderr}")
-        print(f"created database {name}")
+        print(f"created database {name}", flush=True)
 
 
 def write_connection(port: int, password: str) -> None:
@@ -211,12 +211,15 @@ def write_connection(port: int, password: str) -> None:
     }
     CONNECTION_FILE.parent.mkdir(parents=True, exist_ok=True)
     CONNECTION_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"wrote {CONNECTION_FILE}")
+    print(f"wrote {CONNECTION_FILE}", flush=True)
     for key, value in payload["urls"].items():
-        print(f"  {key}={value}")
+        print(f"  {key}={value}", flush=True)
 
 
 def main() -> int:
+    # initdb and the first-run download take minutes; without this the
+    # operator sees an empty terminal and assumes it has hung.
+    sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command", choices=["init", "start", "stop", "status", "destroy", "urls"]
@@ -231,21 +234,21 @@ def main() -> int:
         start(args.port)
         create_databases(args.port, args.password)
         write_connection(args.port, args.password)
-        print("\nNext: python scripts/generate_secrets.py --write, then scripts/dev.py")
+        print("\nNext: python scripts/generate_secrets.py --write, then scripts/dev.py", flush=True)
     elif args.command == "start":
         start(args.port)
     elif args.command == "stop":
         stop()
     elif args.command == "status":
-        print("running" if is_running() else "stopped")
+        print("running" if is_running() else "stopped", flush=True)
     elif args.command == "urls":
         if not CONNECTION_FILE.exists():
             raise SystemExit("run `init` first")
-        print(CONNECTION_FILE.read_text(encoding="utf-8"))
+        print(CONNECTION_FILE.read_text(encoding="utf-8"), flush=True)
     elif args.command == "destroy":
         stop()
         shutil.rmtree(LOCAL_DB, ignore_errors=True)
-        print(f"removed {LOCAL_DB}")
+        print(f"removed {LOCAL_DB}", flush=True)
     return 0
 
 
