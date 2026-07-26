@@ -1,0 +1,19 @@
+# Finance Decryption Service (port 8003).
+#
+# The shared package is installed from the sibling directory so that the
+# canonical JSON, signing and slot-layout rules are literally the same code the
+# API and the HE engine run; a copied file would be a second implementation to
+# keep in step.
+-e ../common
+
+Flask>=3.0,<4
+SQLAlchemy>=2.0,<3
+psycopg[binary]>=3.1
+requests>=2.31
+cryptography>=42.0
+
+# Serving. gunicorn is POSIX-only; waitress covers Windows development.
+gunicorn>=21.2 ; platform_system != "Windows"
+waitress>=3.0 ; platform_system == "Windows"
+
+pytest>=8.0

@@ -1,0 +1,24 @@
+{
+  "name": "@awanasecure/sealbridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Microsoft SEAL (node-seal) CKKS worker shared by the HE processing engine and the Finance Decryption Service.",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "bin": {
+    "sealbridge": "./src/worker.mjs"
+  },
+  "exports": {
+    ".": "./src/ckks.mjs",
+    "./worker": "./src/worker.mjs"
+  },
+  "scripts": {
+    "test": "node --experimental-wasm-exnref --test --test-isolation=none \"test/*.test.mjs\"",
+    "worker": "node --experimental-wasm-exnref src/worker.mjs"
+  },
+  "dependencies": {
+    "node-seal": "^7.0.0"
+  }
+}

@@ -1,0 +1,200 @@
+{
+  "generated_at": "2026-07-26T10:09:41.817981+00:00",
+  "host": {
+    "platform": "Windows 11 (AMD64)",
+    "cpu_count": 12,
+    "python": "3.14.3"
+  },
+  "ckks": {
+    "polyModulusDegree": 8192,
+    "coeffModulusBits": [
+      60,
+      40,
+      40,
+      60
+    ],
+    "scaleBits": 40,
+    "securityLevel": 128,
+    "packing": "ckks-8192-block16-v1"
+  },
+  "engine": "microsoft-seal/node-seal",
+  "runs": [
+    {
+      "employees": 10,
+      "period": "2040-04",
+      "batch_uid": "PR-2040-04-0001",
+      "timings_ms": {
+        "client_encryption": 444.593,
+        "client_signing": 269.108,
+        "sign_submit_roundtrip": 803.993,
+        "homomorphic_evaluation": 482.443,
+        "homomorphic_line_evaluation": 388.323,
+        "homomorphic_aggregation": 53.147,
+        "decryption_and_reconciliation": 957.334,
+        "total_workflow": 3712.993
+      },
+      "ciphertext": {
+        "per_employee_bytes": 329671,
+        "batch_components_bytes": 3296706,
+        "batch_net_pay_bytes": 2303555,
+        "aggregate_bytes": 230350
+      },
+      "storage": {
+        "lines": 10,
+        "packed_components_bytes": 3296706,
+        "net_pay_ciphertext_bytes": 2303555,
+        "aggregate_ciphertext_bytes": 230350,
+        "payroll_line_table_total_bytes": 178544640,
+        "he_engine": "microsoft-seal/node-seal",
+        "he_evaluate_ms": 388.323,
+        "he_aggregate_ms": 53.147,
+        "he_total_ms": 482.443,
+        "he_operations": {
+          "rescales": 10,
+          "rotations": 40,
+          "ciphertext_additions": 49,
+          "scalar_multiplications": 10
+        }
+      },
+      "accuracy": {
+        "employees_compared": 10,
+        "max_absolute_error": 0.0,
+        "mean_absolute_error": 0.0,
+        "within_one_sen": true,
+        "within_nfr5_half_sen": true,
+        "relative_tolerance_respected": true,
+        "aggregate_absolute_error": "0.000019",
+        "rounding_mismatches": []
+      },
+      "control_total": "46486.43",
+      "reconciliation": {
+        "difference": "0.000019",
+        "duration_ms": 813.862,
+        "employee_count": 10,
+        "key_version_uid": "kv-20260726-87c82705",
+        "matched": true,
+        "tolerance": "4.648643"
+      },
+      "payment_reference": "MYBK-20260726-F6323590",
+      "status": "paid"
+    },
+    {
+      "employees": 50,
+      "period": "2040-05",
+      "batch_uid": "PR-2040-05-0001",
+      "timings_ms": {
+        "client_encryption": 2060.82,
+        "client_signing": 282.996,
+        "sign_submit_roundtrip": 4165.176,
+        "homomorphic_evaluation": 2240.329,
+        "homomorphic_line_evaluation": 1850.931,
+        "homomorphic_aggregation": 186.694,
+        "decryption_and_reconciliation": 1903.743,
+        "total_workflow": 10246.148
+      },
+      "ciphertext": {
+        "per_employee_bytes": 329665,
+        "batch_components_bytes": 16483243,
+        "batch_net_pay_bytes": 11518700,
+        "aggregate_bytes": 230359
+      },
+      "storage": {
+        "lines": 50,
+        "packed_components_bytes": 16483243,
+        "net_pay_ciphertext_bytes": 11518700,
+        "aggregate_ciphertext_bytes": 230359,
+        "payroll_line_table_total_bytes": 207765504,
+        "he_engine": "microsoft-seal/node-seal",
+        "he_evaluate_ms": 1850.931,
+        "he_aggregate_ms": 186.694,
+        "he_total_ms": 2240.329,
+        "he_operations": {
+          "rescales": 50,
+          "rotations": 200,
+          "ciphertext_additions": 249,
+          "scalar_multiplications": 50
+        }
+      },
+      "accuracy": {
+        "employees_compared": 50,
+        "max_absolute_error": 0.0,
+        "mean_absolute_error": 0.0,
+        "within_one_sen": true,
+        "within_nfr5_half_sen": true,
+        "relative_tolerance_respected": true,
+        "aggregate_absolute_error": "0.000093",
+        "rounding_mismatches": []
+      },
+      "control_total": "299160.54",
+      "reconciliation": {
+        "difference": "0.000093",
+        "duration_ms": 1403.891,
+        "employee_count": 50,
+        "key_version_uid": "kv-20260726-87c82705",
+        "matched": true,
+        "tolerance": "29.916054"
+      },
+      "payment_reference": "MYBK-20260726-A891353D",
+      "status": "paid"
+    },
+    {
+      "employees": 100,
+      "period": "2040-06",
+      "batch_uid": "PR-2040-06-0001",
+      "timings_ms": {
+        "client_encryption": 4132.08,
+        "client_signing": 268.078,
+        "sign_submit_roundtrip": 8508.721,
+        "homomorphic_evaluation": 4608.65,
+        "homomorphic_line_evaluation": 3805.53,
+        "homomorphic_aggregation": 363.033,
+        "decryption_and_reconciliation": 3088.817,
+        "total_workflow": 18536.516
+      },
+      "ciphertext": {
+        "per_employee_bytes": 329663,
+        "batch_components_bytes": 32966329,
+        "batch_net_pay_bytes": 23036713,
+        "aggregate_bytes": 230332
+      },
+      "storage": {
+        "lines": 100,
+        "packed_components_bytes": 32966329,
+        "net_pay_ciphertext_bytes": 23036713,
+        "aggregate_ciphertext_bytes": 230332,
+        "payroll_line_table_total_bytes": 266190848,
+        "he_engine": "microsoft-seal/node-seal",
+        "he_evaluate_ms": 3805.53,
+        "he_aggregate_ms": 363.033,
+        "he_total_ms": 4608.65,
+        "he_operations": {
+          "rescales": 100,
+          "rotations": 400,
+          "ciphertext_additions": 499,
+          "scalar_multiplications": 100
+        }
+      },
+      "accuracy": {
+        "employees_compared": 100,
+        "max_absolute_error": 0.0,
+        "mean_absolute_error": 0.0,
+        "within_one_sen": true,
+        "within_nfr5_half_sen": true,
+        "relative_tolerance_respected": true,
+        "aggregate_absolute_error": "0.000187",
+        "rounding_mismatches": []
+      },
+      "control_total": "614882.09",
+      "reconciliation": {
+        "difference": "0.000187",
+        "duration_ms": 2115.485,
+        "employee_count": 100,
+        "key_version_uid": "kv-20260726-87c82705",
+        "matched": true,
+        "tolerance": "61.488209"
+      },
+      "payment_reference": "MYBK-20260726-107E42CD",
+      "status": "paid"
+    }
+  ]
+}

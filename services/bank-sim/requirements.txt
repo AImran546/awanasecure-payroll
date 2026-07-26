@@ -1,0 +1,12 @@
+# External bank simulator (port 8004).
+#
+# Outside the company trust boundary. It holds no CKKS key of any kind and has
+# no database: the payment ledger is in-process, because the only thing it needs
+# to prove is that an approved payment file was accepted and a reference issued.
+Flask>=3.0,<4
+python-dotenv>=1.0
+
+gunicorn>=21.2 ; platform_system != "Windows"
+waitress>=3.0 ; platform_system == "Windows"
+
+pytest>=8.0

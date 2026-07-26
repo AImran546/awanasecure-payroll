@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "awana-common"
+version = "1.0.0"
+description = "Shared primitives for the AwanaSecure encrypted payroll services."
+requires-python = ">=3.11"
+dependencies = [
+  "cryptography>=42.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["awana_common*"]

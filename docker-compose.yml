@@ -1,0 +1,179 @@
+# AwanaSecure encrypted payroll -- complete local stack.
+#
+# The compose topology is the trust boundary made concrete:
+#
+#   frontend ──► api ──► he-engine          (public + evaluation keys only)
+#                 │
+#                 └────► decryption-service ──► bank-sim
+#                        (SOLE holder of the CKKS secret key)
+#
+# `api` and `he-engine` are given no path to the secret key: they do not receive
+# BANK_KEK, they connect to a different database user, and the decryption service
+# exposes no endpoint that returns key material beyond public and evaluation keys.
+#
+#   docker compose up --build
+#   docker compose run --rm api alembic upgrade head
+#   docker compose run --rm api python /app/scripts/seed.py
+#
+# Requires a working Docker Linux engine. See docs/limitations.md if
+# virtualisation is unavailable on your machine -- scripts/dev.py runs the same
+# stack natively.
+
+name: awanasecure
+
+x-python-base: &python-base
+  restart: unless-stopped
+  networks: [awana]
+  environment:
+    APP_ENV: ${APP_ENV:-development}
+    PYTHONUNBUFFERED: "1"
+    PYTHONDONTWRITEBYTECODE: "1"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks: [awana]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-awana}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-awana_payroll}
+      BANK_POSTGRES_DB: ${BANK_POSTGRES_DB:-awana_bank}
+      BANK_POSTGRES_USER: awana_bank
+      BANK_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TEST_POSTGRES_DB: awana_payroll_test
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/postgres-init.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-awana} -d ${POSTGRES_DB:-awana_payroll}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ---------------------------------------------------------------------------
+  # Sole holder of the CKKS secret key. Started first so the other tiers can
+  # fetch public and evaluation key material from it.
+  # ---------------------------------------------------------------------------
+  decryption-service:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: services/decryption-service/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PYTHONUNBUFFERED: "1"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-awana}:${POSTGRES_PASSWORD}@postgres:5432/${BANK_POSTGRES_DB:-awana_bank}
+      BANK_KEK: ${BANK_KEK:?BANK_KEK must be set in .env}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN must be set in .env}
+      BANK_SIM_URL: http://bank-sim:8004
+      BANK_SIM_TOKEN: ${BANK_CHANNEL_TOKEN:?BANK_CHANNEL_TOKEN must be set in .env}
+    depends_on:
+      postgres: {condition: service_healthy}
+      bank-sim: {condition: service_started}
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8003/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  # ---------------------------------------------------------------------------
+  # Ciphertext-only evaluation. Public + relinearisation + Galois keys, never a
+  # secret key: note the absence of BANK_KEK and of any database credential.
+  # ---------------------------------------------------------------------------
+  he-engine:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: services/he-engine/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PYTHONUNBUFFERED: "1"
+      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      DECRYPTION_SERVICE_URL: http://decryption-service:8003
+      HE_BACKEND: ${HE_BACKEND:-seal}
+    depends_on:
+      decryption-service: {condition: service_healthy}
+    ports:
+      - "8002:8002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8002/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  api:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PYTHONUNBUFFERED: "1"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-awana}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-awana_payroll}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:?FIELD_ENCRYPTION_KEY must be set in .env}
+      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      HE_ENGINE_URL: http://he-engine:8002
+      DECRYPTION_SERVICE_URL: http://decryption-service:8003
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-}
+      SEED_SIGNING_PASSPHRASE: ${SEED_SIGNING_PASSPHRASE:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+      he-engine: {condition: service_started}
+      decryption-service: {condition: service_healthy}
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # Outside the company trust boundary: no CKKS key, no approval role.
+  # ---------------------------------------------------------------------------
+  bank-sim:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: services/bank-sim/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PYTHONUNBUFFERED: "1"
+      SERVICE_TOKEN: ${SERVICE_TOKEN}
+      BANK_ADMIN_TOKEN: ${BANK_ADMIN_TOKEN:?BANK_ADMIN_TOKEN must be set in .env}
+      BANK_CHANNEL_TOKEN: ${BANK_CHANNEL_TOKEN}
+      BANK_NAME: ${BANK_NAME:-Bank Simulasi Malaysia}
+      BANK_CODE: ${BANK_CODE:-MYBK}
+    ports:
+      - "8004:8004"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://127.0.0.1:8001}
+    restart: unless-stopped
+    networks: [awana]
+    depends_on:
+      api: {condition: service_started}
+    ports:
+      - "5173:80"
+
+networks:
+  awana:
+    driver: bridge
+
+volumes:
+  postgres-data:

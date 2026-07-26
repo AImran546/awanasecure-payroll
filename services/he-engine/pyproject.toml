@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "awana-he-engine"
+version = "1.0.0"
+description = "Ciphertext-only CKKS evaluation tier for the AwanaSecure payroll prototype."
+requires-python = ">=3.11"
+dependencies = [
+  "Flask>=3.1",
+  "requests>=2.32",
+  "awana-common>=1.0.0",
+]
+
+[project.optional-dependencies]
+# TenSEAL is deliberately not a runtime dependency: it has no Windows wheel and
+# the default backend is the shared node-seal bridge. See app/backends/tenseal_backend.py.
+dev = ["pytest>=8.0"]
+tenseal = ["tenseal>=0.3.14 ; sys_platform != 'win32'"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]

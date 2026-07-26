@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-07-26T03:39:25.750436+00:00",
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "version": "10.0.26200",
+    "machine": "AMD64",
+    "python": "3.14.3 (tags/v3.14.3:323c59a, Feb  3 2026, 16:04:56) [MSC v.1944 64 bit (AMD64)]"
+  },
+  "probes": {
+    "node": {
+      "command": "node --version",
+      "available": true,
+      "returncode": 0,
+      "output": "v24.11.0"
+    },
+    "npm": {
+      "command": "npm --version",
+      "available": false,
+      "returncode": null,
+      "output": "[WinError 2] The system cannot find the file specified"
+    },
+    "python": {
+      "command": "C:\\Users\\aliff\\OneDrive\\Documents\\New project\\.venv\\Scripts\\python.exe --version",
+      "available": true,
+      "returncode": 0,
+      "output": "Python 3.14.3"
+    },
+    "git": {
+      "command": "git --version",
+      "available": true,
+      "returncode": 0,
+      "output": "git version 2.46.2.windows.1"
+    },
+    "docker_cli": {
+      "command": "docker --version",
+      "available": true,
+      "returncode": 0,
+      "output": "Docker version 29.4.3, build 055a478"
+    },
+    "docker_compose": {
+      "command": "docker compose version",
+      "available": true,
+      "returncode": 0,
+      "output": "Docker Compose version v5.1.3"
+    },
+    "docker_daemon": {
+      "command": "docker info --format {{.ServerVersion}}",
+      "available": true,
+      "returncode": 1,
+      "output": "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+    },
+    "wsl_status": {
+      "command": "wsl --status",
+      "available": true,
+      "returncode": 0,
+      "output": "Default Distribution: Ubuntu\r\nDefault Version: 2"
+    },
+    "wsl_boot": {
+      "command": "wsl -e uname -a",
+      "available": true,
+      "returncode": 4294967295,
+      "output": "WSL2 is not supported with your current machine configuration.\r\nPlease enable the \"Virtual Machine Platform\" optional component and ensure virtualization is enabled in the BIOS.\r\nEnable \"Virtual Machine Platform\" by running: wsl.exe --install --no-distribution\r\nFor information please visit https://aka.ms/enablevirtualization\r\nError code: Wsl/Service/CreateInstance/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED"
+    },
+    "postgres_local": {
+      "command": "psql --version",
+      "available": false,
+      "returncode": null,
+      "output": "psql is not on PATH"
+    },
+    "postgres_binaries_wheel": {
+      "command": "C:\\Users\\aliff\\OneDrive\\Documents\\New project\\.venv\\Scripts\\python.exe -m pip index versions postgresql-binaries",
+      "available": true,
+      "returncode": 0,
+      "output": "postgresql-binaries (18.4.0)\r\nAvailable versions: 18.4.0, 18.3.0, 17.10.0, 17.9.0, 16.14.0, 16.13.0, 15.18.0, 15.17.0, 14.23.0, 14.22.0, 0.0.5, 0.0.4, 0.0.3, 0.0.2, 0.0.1"
+    },
+    "tenseal_host_wheel": {
+      "command": "C:\\Users\\aliff\\OneDrive\\Documents\\New project\\.venv\\Scripts\\python.exe -m pip index versions tenseal",
+      "available": true,
+      "returncode": 1,
+      "output": "ERROR: No matching distribution found for tenseal"
+    },
+    "tenseal_linux_wheel": {
+      "command": "C:\\Users\\aliff\\OneDrive\\Documents\\New project\\.venv\\Scripts\\python.exe -m pip download tenseal --no-deps --only-binary=:all: --platform manylinux_2_17_x86_64 --python-version 3.10 -d C:\\Users\\aliff\\OneDrive\\Documents\\New project\\docs\\evidence\\.tenseal-probe",
+      "available": true,
+      "returncode": 0,
+      "output": "Collecting tenseal\r\n  Using cached tenseal-0.3.14-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (8.2 kB)\r\nUsing cached tenseal-0.3.14-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (4.9 MB)\r\nSaved .\\docs\\evidence\\.tenseal-probe\\tenseal-0.3.14-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl\r\nSuccessfully downloaded tenseal"
+    },
+    "tenseal_import": {
+      "command": "C:\\Users\\aliff\\OneDrive\\Documents\\New project\\.venv\\Scripts\\python.exe -c import tenseal; print(tenseal.__version__)",
+      "available": true,
+      "returncode": 1,
+      "output": "Traceback (most recent call last):\r\n  File \"<string>\", line 1, in <module>\r\n    import tenseal; print(tenseal.__version__)\r\n    ^^^^^^^^^^^^^^\r\nModuleNotFoundError: No module named 'tenseal'"
+    },
+    "node_seal_present": {
+      "command": "node -e import('node-seal').then(()=>console.log('node-seal import ok')).catch(e=>{console.log('node-seal import failed: '+e.message);process.exit(1)})",
+      "available": true,
+      "returncode": 0,
+      "output": "node-seal import ok"
+    }
+  },
+  "summary": {
+    "node": true,
+    "python": true,
+    "docker_daemon": false,
+    "wsl_linux_vm": false,
+    "tenseal_importable": false,
+    "tenseal_linux_wheel_exists": true,
+    "node_seal_usable": true,
+    "local_postgres_binary": false
+  }
+}

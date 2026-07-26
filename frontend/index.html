@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <!-- No third-party origins: the CKKS WebAssembly module and every asset are
+         bundled, so a compromised CDN cannot reach the tier that holds
+         plaintext salary during entry. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:8001 http://localhost:8001; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    />
+    <title>AwanaSecure Payroll</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      AwanaSecure encrypts salary data in your browser, so JavaScript is
+      required. Nothing is sent to the server in plaintext.
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

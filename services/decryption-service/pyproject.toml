@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "awana-decryption-service"
+version = "1.0.0"
+description = "AwanaSecure Finance Decryption Service -- sole holder of the CKKS secret key."
+requires-python = ">=3.11"
+dependencies = [
+  "Flask>=3.0,<4",
+  "SQLAlchemy>=2.0,<3",
+  "requests>=2.31",
+  "cryptography>=42.0",
+  "awana-common>=1.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+# The service root makes `app` importable and ../common makes `awana_common`
+# importable without an editable install, so `pytest` works from a clean
+# checkout.
+pythonpath = [".", "../common"]
+testpaths = ["tests"]
+filterwarnings = [
+  # SQLite has no native DECIMAL; the test database converts through float.
+  # Production is PostgreSQL, where NUMERIC is exact.
+  "ignore:.*does \\*not\\* support Decimal objects natively.*:Warning",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]
