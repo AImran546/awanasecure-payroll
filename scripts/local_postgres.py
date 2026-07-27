@@ -62,6 +62,26 @@ def _run(argv: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _run_detached(argv: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
+    """Runs a command that leaves a long-lived child behind.
+
+    `pg_ctl start` returns immediately but the postgres server it spawns
+    inherits whatever stdout and stderr handles pg_ctl was given. Capturing
+    them means waiting for EOF on a pipe the server holds open for its entire
+    life, so subprocess.run never returns -- the command looks hung when the
+    database is in fact up and serving. The server already writes everything to
+    the file passed with -l, so discarding these handles loses nothing.
+    """
+    return subprocess.run(  # noqa: S603 - fixed argv built from our own paths
+        argv,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **kwargs,
+    )
+
+
 def download_binaries() -> None:
     if list(BIN_ROOT.glob("*/bin/*")):
         print(f"postgres binaries already present in {BIN_ROOT}", flush=True)
@@ -140,7 +160,7 @@ def start(port: int) -> None:
     if is_running():
         print("postgres is already running", flush=True)
         return
-    result = _run(
+    result = _run_detached(
         [
             str(_bin("pg_ctl")),
             "-D", str(DATA_DIR),
@@ -150,7 +170,9 @@ def start(port: int) -> None:
         ]
     )
     if result.returncode != 0:
-        raise SystemExit(f"could not start postgres:\n{result.stdout}\n{result.stderr}")
+        raise SystemExit(
+            f"could not start postgres (exit {result.returncode}); see {LOG_FILE}"
+        )
     for _ in range(30):
         if is_running():
             print(f"postgres listening on 127.0.0.1:{port}", flush=True)
