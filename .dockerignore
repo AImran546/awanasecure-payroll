@@ -1,0 +1,77 @@
+# Build context for `az acr build` and `docker build`.
+#
+# The context is the repository root, because the service images copy
+# services/common alongside their own directory. Without this file that means
+# uploading ~1.5 GB -- a local PostgreSQL install, a Python virtualenv, four
+# node_modules trees and the archived pre-correction demonstrator -- on every
+# build, none of which any image uses.
+#
+# Anything a Dockerfile genuinely needs is re-included at the bottom.
+
+# --- local runtime state, never in an image -------------------------------
+.localdb/
+.venv/
+venv/
+logs/
+bench/results/
+tmp/
+work/
+outputs/
+
+# --- dependencies, reinstalled inside the image ---------------------------
+node_modules/
+**/node_modules/
+.npm-cache/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+**/.pytest_cache/
+*.egg-info/
+**/*.egg-info/
+
+# --- the archived pre-correction demonstrator -----------------------------
+# Kept in the repository for reference; no deployed service uses it.
+legacy-preview/
+
+# --- secrets and local configuration --------------------------------------
+# Belt and braces: these are gitignored too, but a build context is assembled
+# from the working tree, not from git.
+.env
+.env.*
+!.env.example
+deploy/azure/.secrets.env
+deploy/azure/.pgpassword.tmp
+*.pem
+*.key
+
+# --- version control and editor noise -------------------------------------
+.git/
+.gitignore
+.github/
+.vscode/
+.idea/
+.agents/
+.claude/
+
+# --- build output ---------------------------------------------------------
+dist/
+**/dist/
+.vite/
+.vinext/
+.wrangler/
+frontend/dist/
+
+# --- documentation and tests ----------------------------------------------
+# The test suite runs against a deployed environment from outside, so it does
+# not need to be inside any image.
+docs/
+tests/
+*.md
+!frontend/README.md
+
+# --- misc -----------------------------------------------------------------
+.DS_Store
+Thumbs.db
+*.log
+*.tar.gz

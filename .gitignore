@@ -55,3 +55,12 @@ bench/results/*
 *.swp
 *.pem
 .vercel
+
+# Deployment secrets. Generated at deploy time, stored as Container Apps
+# secrets in Azure, and cached locally only so a re-deploy does not rotate
+# JWT_SECRET_KEY (invalidating sessions), FIELD_ENCRYPTION_KEY (orphaning
+# sealed bank details) or BANK_KEK (making every stored CKKS secret key
+# unrecoverable). Never commit these.
+/deploy/azure/.secrets.env
+/deploy/azure/.pgpassword.tmp
+/.localdb/
