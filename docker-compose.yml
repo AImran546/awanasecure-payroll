@@ -73,8 +73,6 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       bank-sim: {condition: service_started}
-    ports:
-      - "8003:8003"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8003/health')"]
       interval: 10s
@@ -99,8 +97,6 @@ services:
       HE_BACKEND: ${HE_BACKEND:-seal}
     depends_on:
       decryption-service: {condition: service_healthy}
-    ports:
-      - "8002:8002"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8002/health')"]
       interval: 10s
@@ -130,8 +126,6 @@ services:
       postgres: {condition: service_healthy}
       he-engine: {condition: service_started}
       decryption-service: {condition: service_healthy}
-    ports:
-      - "8001:8001"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8001/health')"]
       interval: 10s
@@ -155,21 +149,31 @@ services:
       BANK_CHANNEL_TOKEN: ${BANK_CHANNEL_TOKEN}
       BANK_NAME: ${BANK_NAME:-Bank Simulasi Malaysia}
       BANK_CODE: ${BANK_CODE:-MYBK}
-    ports:
-      - "8004:8004"
 
+  # The only service with a published port. Its nginx serves the built app and
+  # reverse-proxies /api to the API over the private network, so the browser
+  # talks to a single origin: the session cookie stays SameSite=Strict and CORS
+  # never enters the picture. The empty build arg selects same-origin mode.
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://127.0.0.1:8001}
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL-}"
     restart: unless-stopped
     networks: [awana]
+    environment:
+      PORT: "8080"
+      API_UPSTREAM: http://api:8001
     depends_on:
       api: {condition: service_started}
     ports:
-      - "5173:80"
+      - "${FRONTEND_PORT:-5173}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
 networks:
   awana:

@@ -1,0 +1,58 @@
+{
+  "name": "AwanaSecure Payroll",
+
+  // A plain Debian base plus Docker-in-Docker. The five services are built and
+  // run by docker-compose inside this container, which is the point: it is the
+  // only environment available to this project where the real Compose topology
+  // can actually execute, virtualisation being disabled on the development
+  // machine.
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "version": "latest",
+      "moby": true
+    },
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.11",
+      "installTools": true
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "20"
+    }
+  },
+
+  // 4 cores makes building five images bearable. It also burns the free
+  // core-hour grant twice as fast as a 2-core machine, so stop the Codespace
+  // when you are done rather than leaving it idling.
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "8gb",
+    "storage": "32gb"
+  },
+
+  // Only the frontend is ever made public. The other services talk to each
+  // other over the private compose network and are deliberately not published
+  // to the host, so there is nothing here to forward.
+  "forwardPorts": [5173],
+  "portsAttributes": {
+    "5173": {
+      "label": "AwanaSecure portal (make this one public)",
+      "onAutoForward": "notify"
+    }
+  },
+
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-azuretools.vscode-docker",
+        "dbaeumer.vscode-eslint"
+      ]
+    }
+  },
+
+  "remoteUser": "vscode"
+}
