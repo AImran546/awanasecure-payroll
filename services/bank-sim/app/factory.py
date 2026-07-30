@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from awana_common.proxy import apply_proxy_fix
 from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException
 
@@ -194,4 +195,12 @@ def create_app(**overrides: Any) -> Flask:
     app.register_blueprint(health_bp)
     app.register_blueprint(bp)
     app.register_blueprint(admin_bp)
+
+    # Behind the platform's TLS terminator in production. Off unless
+    # TRUSTED_PROXY_HOPS says a proxy is genuinely in front, because
+    # X-Forwarded-* is spoofable by anything that reaches the socket directly.
+    hops = apply_proxy_fix(app)
+    if hops:
+        app.logger.info("trusting %d reverse-proxy hop(s) for scheme and client IP", hops)
+
     return app

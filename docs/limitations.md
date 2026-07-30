@@ -92,32 +92,36 @@ memory. A stronger design generates it in the browser so the server never sees
 it. What holds today is that the *stored* form is unusable without a passphrase
 the server never receives.
 
-**The decryption service does not bind a signer key to a signer identity.**
-Found by `tests/test_decryption_boundary.py::test_a_substituted_signer_key_is_rejected`,
-which is recorded as an `xfail` rather than deleted.
+**Signer identity is now bound to a registered key — with one residual risk.**
 
-The decryption service verifies the HR Checker's signature against the public key
-carried *in the evidence bundle*. It therefore proves the bundle is internally
-consistent and was not altered in transit, but not that the key belongs to the
-person named in `signer_user_id`. A caller holding `SERVICE_TOKEN` can present a
-self-consistent bundle signed with a key of their own and have it accepted.
+This was previously an `xfail`: the decryption service verified the HR Checker's
+signature against the public key carried *in the evidence bundle*, which proves
+the bundle is self-consistent but not that the key belongs to the person named
+in `signer_user_id`. A caller holding `SERVICE_TOKEN` could sign with a key of
+their own and be accepted.
 
-What bounds it today:
+It is fixed. `bank_authorised_signer` (migration `002_authorised_signers.sql`)
+records which public key belongs to which signer. The API registers a signer's
+key when they create or rotate it — an action that already requires
+authenticating as that user and re-entering their password — and
+`POST /v1/batches/decrypt` now refuses any key it cannot attribute, with
+`unknown_signer` or `signer_key_mismatch`. Two tests demand this:
+`test_a_substituted_signer_key_is_rejected` and
+`test_an_unregistered_signer_is_rejected`.
 
-- the caller must already hold `SERVICE_TOKEN`, which is the credential the
-  application API uses to reach the service at all;
-- the application API *does* verify signer identity against its own `app_user`
-  table before forwarding, so the honest path is covered;
-- it does not disclose an existing batch's salaries — that would need that
-  batch's ciphertext, which lives in the application database;
-- it cannot move money: release still goes through the API's workflow, which
-  requires a batch in `decrypted` state that the API itself approved.
+**Residual risk:** a *fully compromised application API* could register a rogue
+key, because the API is the source of signer identity. Removing that would
+require the decryption service to have its own view of who the HR Checkers are —
+a second identity store, which is a larger design change than this prototype
+warrants. What the fix removes is the more likely attack: someone who reaches
+the decryption service directly with a stolen service token but cannot
+authenticate as a user.
 
-The fix is a registry of authorised signer public keys inside the decryption
-service, populated whenever a signing key is registered or rotated, so the
-service can reject a key it cannot attribute. That is a schema addition to the
-`awana_bank` database and an administrative endpoint, and it is not implemented
-here.
+A rotation revokes the previous row rather than overwriting it, so batches
+signed under an earlier key stay attributable for the retention period. If the
+decryption service's database is ever rebuilt, `scripts/register_signers.py`
+repopulates the registry from the public keys already in the application
+database; it reads no private key, passphrase or password.
 
 ---
 

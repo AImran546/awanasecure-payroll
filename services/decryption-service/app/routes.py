@@ -53,7 +53,7 @@ import requests
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import delete, select
 
-from app import keystore, reports
+from app import keystore, signers, reports
 from app.models import (
     BankDecryptionEvent,
     BankPaymentInstruction,
@@ -244,6 +244,65 @@ def rotate_key():
         ),
         201,
     )
+
+
+
+# -- authorised signers ----------------------------------------------------
+
+
+@bp.post("/signers")
+def register_signer():
+    """Registers a signer's approval public key.
+
+    Called by the application API when a user creates or rotates their signing
+    key, and on a backfill sweep at API start-up. Registration is what lets
+    decrypt_batch treat a signature as a statement about a person rather than
+    about whichever key arrived alongside it.
+    """
+    body = _body()
+    signer_user_id = _int(body, "signer_user_id", low=1, high=2**31 - 1)
+    username = _text(body, "username", max_length=50)
+    role_code = _text(body, "role_code", max_length=40)
+    public_key = _b64_bytes(body.get("public_key_b64"), field="public_key_b64")
+
+    session = db_session()
+    row, rotated = signers.register(
+        session,
+        signer_user_id=signer_user_id,
+        username=username,
+        role_code=role_code,
+        public_key_spki=public_key,
+        note=_optional_text(body.get("note"), 200),
+    )
+    session.commit()
+    return jsonify({"registered": True, "rotated": rotated, "signer": signers.summary(row)}), 200
+
+
+@bp.get("/signers")
+def list_signers():
+    """Metadata for every registered signer. Public keys are not echoed."""
+    from app.models import BankAuthorisedSigner
+    from sqlalchemy import select as _select
+
+    session = db_session()
+    rows = (
+        session.execute(
+            _select(BankAuthorisedSigner).order_by(
+                BankAuthorisedSigner.signer_user_id, BankAuthorisedSigner.id.desc()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return jsonify({"count": len(rows), "signers": [signers.summary(r) for r in rows]}), 200
+
+
+@bp.post("/signers/<int:signer_user_id>/revoke")
+def revoke_signer(signer_user_id: int):
+    session = db_session()
+    revoked = signers.revoke(session, signer_user_id=signer_user_id)
+    session.commit()
+    return jsonify({"revoked": revoked}), 200
 
 
 # -- decryption ------------------------------------------------------------
@@ -532,6 +591,32 @@ def decrypt_batch():
                 "signer_user_id": payload["signer_user_id"],
                 "supplied_payload_matches": payload_agrees,
                 "payload_sha256": sha256_hex(canonical_bytes(payload)),
+            },
+            **common,
+        )
+
+    # (b2) Attribute the key to a person.
+    #
+    # The check above only proves the bundle is self-consistent: a caller who
+    # signs with a key of their own satisfies it. The signature is a statement
+    # about the HR Checker only if this service already knew that key belonged
+    # to them, so it must have been registered through the API by someone who
+    # authenticated as that user.
+    attribution = signers.attribute(
+        session,
+        signer_user_id=payload["signer_user_id"],
+        public_key_spki=signer_public_key,
+    )
+    if not attribution.trusted:
+        raise _reject(
+            session,
+            code=attribution.code,
+            message=attribution.message,
+            ciphertext_hash=recomputed_hash,
+            detail={
+                "signer_user_id": payload["signer_user_id"],
+                "supplied_key_fingerprint": signers.fingerprint(signer_public_key),
+                "reason": attribution.code,
             },
             **common,
         )

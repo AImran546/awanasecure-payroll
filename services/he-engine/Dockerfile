@@ -48,12 +48,15 @@ ENV PYTHONPATH=/app/services/he-engine:/app/services/common \
 
 WORKDIR /app/services/he-engine
 USER engine
+ENV PORT=8002
 EXPOSE 8002
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=6 \
-  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8002/health')"
 
 # One worker, several threads: the SEAL bridge is a single long-lived process
 # per worker, and duplicating it would duplicate the loaded evaluation keys.
-CMD ["gunicorn", "--bind", "0.0.0.0:8002", "--workers", "1", "--threads", "8", \
-     "--timeout", "600", "--access-logfile", "-", "wsgi:app"]
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=6   CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8002')+'/health')"
+
+# sh -c so ${PORT} expands; exec so gunicorn replaces the shell and becomes
+# PID 1, which is what makes SIGTERM reach it during a rolling deploy.
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8002} --workers 1 --threads ${GUNICORN_THREADS:-8} --timeout ${GUNICORN_TIMEOUT:-600} --access-logfile - wsgi:app"]

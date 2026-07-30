@@ -4,12 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <!-- No third-party origins: the CKKS WebAssembly module and every asset are
-         bundled, so a compromised CDN cannot reach the tier that holds
-         plaintext salary during entry. -->
+    <!-- The production Content-Security-Policy is sent as a header by nginx
+         (frontend/nginx.conf.template) so it covers every response, not just
+         this document. It is repeated here only for `npm run dev`, where Vite
+         serves the app directly and the API is on a different port.
+
+         No third-party origins in either: the CKKS WebAssembly module and every
+         asset are bundled, so a compromised CDN cannot reach the tier that
+         holds plaintext salary during entry. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:8001 http://localhost:8001; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:8001 http://localhost:8001; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     />
     <title>AwanaSecure Payroll</title>
   </head>

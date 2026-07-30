@@ -47,11 +47,14 @@ ENV PYTHONPATH=/app/services/decryption-service:/app/services/common \
 
 WORKDIR /app/services/decryption-service
 USER decryption
+ENV PORT=8003
 EXPOSE 8003
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=8 \
-  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8003/health')"
 
 # A single worker keeps the unsealed key in exactly one process.
-CMD ["gunicorn", "--bind", "0.0.0.0:8003", "--workers", "1", "--threads", "4", \
-     "--timeout", "900", "--access-logfile", "-", "wsgi:app"]
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=6   CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8003')+'/health')"
+
+# sh -c so ${PORT} expands; exec so gunicorn replaces the shell and becomes
+# PID 1, which is what makes SIGTERM reach it during a rolling deploy.
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8003} --workers 1 --threads ${GUNICORN_THREADS:-4} --timeout ${GUNICORN_TIMEOUT:-900} --access-logfile - wsgi:app"]

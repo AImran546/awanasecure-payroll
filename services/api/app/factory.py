@@ -20,6 +20,7 @@ from app.config import Config, load_config
 from app.extensions import db_session, init_engine, jwt, limiter, shutdown_session
 from awana_common.envelope import EnvelopeCipher
 from awana_common.errors import AwanaError
+from awana_common.proxy import apply_proxy_fix
 
 #: Anything matching these keys is scrubbed before a request is logged. The
 #: application must never write a salary component or a credential to a log.
@@ -254,5 +255,13 @@ def create_app(config: Config | None = None, **overrides: Any) -> Flask:
     @app.teardown_request
     def _teardown(exception: BaseException | None = None) -> None:
         shutdown_session(exception)
+
+
+    # Behind the platform's TLS terminator in production. Off unless
+    # TRUSTED_PROXY_HOPS says a proxy is genuinely in front, because
+    # X-Forwarded-* is spoofable by anything that reaches the socket directly.
+    hops = apply_proxy_fix(app)
+    if hops:
+        app.logger.info("trusting %d reverse-proxy hop(s) for scheme and client IP", hops)
 
     return app

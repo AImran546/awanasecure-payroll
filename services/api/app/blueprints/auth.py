@@ -34,7 +34,7 @@ from flask_jwt_extended import (
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from app import audit
+from app import audit, clients
 from app.extensions import db_session, limiter
 from app.models import APPLICATION_ROLES, AppUser, PayrollBatch, RefreshToken, RoleCode
 from app.security import (
@@ -55,7 +55,13 @@ from app.security import (
 )
 from app.workflow import TRANSITIONS
 from awana_common import signing
-from awana_common.errors import NotFoundError, UnauthorizedError, ValidationError
+from awana_common.errors import (
+    AwanaError,
+    NotFoundError,
+    UnauthorizedError,
+    UpstreamError,
+    ValidationError,
+)
 
 bp = Blueprint("auth", __name__, url_prefix="/api/v1/auth")
 
@@ -618,6 +624,32 @@ def create_signing_key():
         setattr(user, column, value)
 
     fingerprint = signing.public_key_fingerprint(bundle.public_key_spki)
+
+    # Tell the decryption boundary whose key this is. Without it that service
+    # can only check an evidence bundle is self-consistent, not that the key
+    # signing it belongs to the named HR Checker -- so registration happens
+    # here, on an action that already required the user's password.
+    #
+    # A failure is fatal to the request on purpose: silently keeping a key the
+    # decryption service will later refuse would turn a clear error now into a
+    # confusing "unknown_signer" at payment time.
+    registration: dict[str, object]
+    try:
+        registration = clients.decryption_service().register_signer(
+            signer_user_id=user.id,
+            username=user.username,
+            role_code=user.role.code,
+            public_key_b64=signing.b64(bundle.public_key_spki),
+            note="rotation" if rotating else "initial registration",
+        )
+    except AwanaError as exc:
+        raise UpstreamError(
+            "Your approval key could not be registered with the Finance "
+            "Decryption Service, so it was not saved. Try again once that "
+            "service is reachable.",
+            code="signer_registration_failed",
+        ) from exc
+
     audit.record(
         session,
         action="auth.signing_key_rotated" if rotating else "auth.signing_key_created",
@@ -629,6 +661,9 @@ def create_signing_key():
             "algorithm": signing.SIGNATURE_ALGORITHM,
             "kdf": signing.KDF_NAME,
             "kdf_iterations": bundle.kdf_iterations,
+            "registered_with_decryption_service": bool(
+                registration.get("registered")
+            ),
         },
     )
 

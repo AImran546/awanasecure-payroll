@@ -6,8 +6,34 @@
  * refresh attempt before the caller is told the session has gone.
  */
 
+/**
+ * Where the API lives.
+ *
+ * In production this is deliberately the empty string: the frontend's nginx
+ * reverse-proxies /api/* to the API service, so the browser talks to one
+ * origin. That is what keeps the session cookie `SameSite=Strict` -- a PaaS
+ * hostname such as *.run.app sits on the Public Suffix List, so a separate API
+ * subdomain would be cross-site and the cookie would simply never be sent.
+ * Same-origin also means no CORS and a CSP that never has to name a host.
+ *
+ * A non-empty value (local development, or a split deployment) still works.
+ */
+const CONFIGURED = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+
 export const API_BASE: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://127.0.0.1:8001";
+  CONFIGURED === undefined ? "http://127.0.0.1:8001" : CONFIGURED;
+
+/** Resolves an API path against the configured base, or the current origin. */
+function apiUrl(path: string): URL {
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    return new URL(path);
+  }
+  // `new URL("/api/...")` throws without a base, which is exactly the
+  // same-origin case, so fall back to the page's own origin.
+  return API_BASE === ""
+    ? new URL(path, window.location.origin)
+    : new URL(`${API_BASE}${path}`);
+}
 
 export class ApiError extends Error {
   constructor(
@@ -32,7 +58,7 @@ async function refreshSession(): Promise<boolean> {
   if (refreshing === null) {
     refreshing = (async () => {
       try {
-        const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        const response = await fetch(apiUrl("/api/v1/auth/refresh"), {
           method: "POST",
           credentials: "include",
           headers: csrfHeaders("POST", "csrf_refresh_token"),
@@ -74,7 +100,7 @@ export async function request<T = unknown>(
   options: RequestOptions = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
-  const url = new URL(path.startsWith("http") ? path : `${API_BASE}${path}`);
+  const url = apiUrl(path);
   for (const [key, value] of Object.entries(options.query ?? {})) {
     if (value !== undefined && value !== null && value !== "") {
       url.searchParams.set(key, String(value));

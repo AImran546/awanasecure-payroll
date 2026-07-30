@@ -1,0 +1,80 @@
+# Frontend edge: static assets plus a same-origin reverse proxy to the API.
+#
+# This template is rendered by `envsubst` at container start, because the port
+# and the API upstream are only known at deploy time. Every ${NAME} below is
+# substituted; nginx variables are written $name so they survive untouched.
+#
+# Why the proxy exists at all: it makes the browser talk to exactly one origin.
+# A PaaS hostname such as *.run.app or *.fly.dev is on the Public Suffix List,
+# so a separate API subdomain would be *cross-site* and a SameSite=Strict
+# session cookie would never be sent. Proxying /api here keeps the cookie
+# policy strict, removes CORS entirely, and lets the CSP name no hosts at all.
+
+server {
+    listen       ${PORT};
+    server_name  _;
+    root         /usr/share/nginx/html;
+    index        index.html;
+
+    # The SEAL WebAssembly module is ~1.3 MB and salary ciphertext batches are
+    # large; neither should be truncated by a default body limit.
+    client_max_body_size 64m;
+
+    # Behind the platform's TLS terminator. Trust its scheme header so the API
+    # sees https and marks cookies Secure correctly.
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Host  $host;
+    proxy_set_header Host              $host;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options        "DENY" always;
+    add_header Referrer-Policy        "no-referrer" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+
+    # Served as a header rather than a <meta> tag so it also covers responses
+    # that are not index.html. 'wasm-unsafe-eval' is required by the Microsoft
+    # SEAL WebAssembly module; connect-src stays 'self' precisely because the
+    # API is proxied through this origin.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+
+    # Correct MIME type for the SEAL module. nginx has shipped this since
+    # 1.21.1, but an explicit type costs nothing and a wrong one would make the
+    # browser refuse to stream-compile the module.
+    types {
+        application/wasm wasm;
+    }
+    include /etc/nginx/mime.types;
+
+    # ---- API, same origin -------------------------------------------------
+    location /api/ {
+        proxy_pass       ${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+
+        # Encrypting a 100-employee batch in the browser and evaluating it
+        # homomorphically takes tens of seconds; the default 60s read timeout
+        # would abort a legitimate sign-and-compute request.
+        proxy_connect_timeout 30s;
+        proxy_send_timeout    900s;
+        proxy_read_timeout    900s;
+        proxy_buffering       off;
+    }
+
+    location = /healthz {
+        access_log off;
+        add_header Content-Type text/plain;
+        return 200 'ok';
+    }
+
+    # Hashed filenames, so they can be cached hard.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # Single-page app: a deep link such as /verify must survive a hard refresh.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

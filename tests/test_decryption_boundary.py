@@ -232,7 +232,14 @@ class TestEvidenceIsCheckedBeforeTheKeyIsUsed:
         assert response.json()["error"]["code"] == "signature_invalid"
 
     def test_a_substituted_signer_key_is_rejected(self, evidence):
-        """A self-consistent bundle signed with the attacker's own key."""
+        """A self-consistent bundle signed with the attacker's own key.
+
+        This is the case a signature check alone cannot catch: the attacker
+        signs the real payload with a key they generated, so verification
+        succeeds against the key they supplied. Only attributing that key to
+        the named signer refuses it, which is what
+        `bank_authorised_signer` exists for.
+        """
         payload = bundle(evidence, "KEYSUB")
         private_der, public_der = generate_signing_key()
         forged = sign_payload(
@@ -244,16 +251,28 @@ class TestEvidenceIsCheckedBeforeTheKeyIsUsed:
         ).decode()
 
         response = submit(payload)
-        # The signature verifies against the key the attacker supplied, so this
-        # can only be caught by refusing to treat an unattributable key as the
-        # HR Checker's. Recorded either way: the caller must not get payslips.
-        if response.status_code == 200:
-            pytest.xfail(
-                "the decryption service trusts the signer public key carried in "
-                "the bundle; binding it to the named signer is a hardening item "
-                "recorded in docs/limitations.md"
-            )
         assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] in {
+            "signer_key_mismatch",
+            "unknown_signer",
+        }
+
+    def test_an_unregistered_signer_is_rejected(self, evidence):
+        """A signer this service has never been told about cannot approve."""
+        payload = bundle(evidence, "NOSIGNER", signer_user_id=987_654)
+        private_der, public_der = generate_signing_key()
+        forged = sign_payload(
+            private_der, canonical_bytes(payload["signature"]["canonical_payload"])
+        )
+        payload["signature"]["signature_b64"] = base64.b64encode(forged).decode()
+        payload["signature"]["signer_public_key_b64"] = base64.b64encode(
+            public_der
+        ).decode()
+        payload["signature"]["signer_user_id"] = 987_654
+
+        response = submit(payload)
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == "unknown_signer"
 
     def test_an_unknown_key_version_is_rejected(self, evidence):
         # Signed *with* the wrong key version, so the signature is valid and the

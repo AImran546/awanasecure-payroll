@@ -27,10 +27,11 @@ ENV PYTHONPATH=/app/services/api:/app/services/common
 WORKDIR /app/services/api
 
 USER awana
+ENV PORT=8001
 EXPOSE 8001
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
-  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8001/health')"
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=6   CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8001')+'/health')"
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8001", "--workers", "2", "--threads", "4", \
-     "--timeout", "300", "--access-logfile", "-", "wsgi:app"]
+# sh -c so ${PORT} expands; exec so gunicorn replaces the shell and becomes
+# PID 1, which is what makes SIGTERM reach it during a rolling deploy.
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8001} --workers ${GUNICORN_WORKERS:-2} --threads ${GUNICORN_THREADS:-4} --timeout ${GUNICORN_TIMEOUT:-300} --access-logfile - wsgi:app"]

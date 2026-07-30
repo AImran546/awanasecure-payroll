@@ -234,6 +234,45 @@ class BankDecryptionEvent(Base):
     )
 
 
+class BankAuthorisedSigner(Base):
+    """Public keys this service will accept an approval signature from.
+
+    Verifying a signature against a key supplied in the same request only shows
+    that the request is self-consistent. Attributing that key to a named signer
+    is what makes "signed by the HR Checker" mean anything here, so the key has
+    to have been registered in advance, through the API, by someone who
+    authenticated as that user.
+
+    A rotation revokes the old row rather than overwriting it: a batch signed
+    under a previous key must stay attributable for the retention period.
+    """
+
+    __tablename__ = "bank_authorised_signer"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'revoked')", name="ck_signer_status"),
+        Index(
+            "uq_signer_active",
+            "signer_user_id",
+            unique=True,
+            postgresql_where="status = 'active'",
+        ),
+        Index("ix_signer_fingerprint", "key_fingerprint"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signer_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    username: Mapped[str] = mapped_column(String(50), nullable=False)
+    role_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    public_key_spki: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    key_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    registered_at: Mapped[datetime] = mapped_column(
+        TS, nullable=False, server_default=func.now()
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(TS)
+    note: Mapped[str | None] = mapped_column(Text)
+
+
 class BankPayslip(Base):
     """A decrypted payroll line. Authorised plaintext, inside the boundary."""
 

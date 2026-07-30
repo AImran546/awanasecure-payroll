@@ -164,6 +164,36 @@ class DecryptionServiceClient:
             timeout=self.timeout,
         )
 
+    def register_signer(
+        self,
+        *,
+        signer_user_id: int,
+        username: str,
+        role_code: str,
+        public_key_b64: str,
+        note: str | None = None,
+    ) -> dict:
+        """Tells the decryption service which key belongs to which signer.
+
+        Without this the decryption service can only check that an evidence
+        bundle is self-consistent, not that the key signing it is the HR
+        Checker's. Registration happens when the signer creates or rotates
+        their key, which requires them to have authenticated and re-entered
+        their password.
+        """
+        return _post(
+            self.base_url,
+            "/v1/signers",
+            {
+                "signer_user_id": int(signer_user_id),
+                "username": username,
+                "role_code": role_code,
+                "public_key_b64": public_key_b64,
+                "note": note,
+            },
+            timeout=self.timeout,
+        )
+
     def decrypt_batch(self, evidence: dict[str, Any]) -> dict:
         return _post(
             self.base_url, "/v1/batches/decrypt", evidence, timeout=self.timeout

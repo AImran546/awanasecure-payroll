@@ -21,6 +21,7 @@ from flask import Flask, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from awana_common.errors import AwanaError
+from awana_common.proxy import apply_proxy_fix
 
 from app.backends import create_backend
 from app.config import Config, load_config
@@ -203,5 +204,13 @@ def create_app(config: Config | None = None, **overrides: Any) -> Flask:
             },
         )
         return response
+
+
+    # Behind the platform's TLS terminator in production. Off unless
+    # TRUSTED_PROXY_HOPS says a proxy is genuinely in front, because
+    # X-Forwarded-* is spoofable by anything that reaches the socket directly.
+    hops = apply_proxy_fix(app)
+    if hops:
+        app.logger.info("trusting %d reverse-proxy hop(s) for scheme and client IP", hops)
 
     return app
