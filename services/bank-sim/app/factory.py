@@ -16,9 +16,36 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from awana_common.proxy import apply_proxy_fix
 from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+
+def apply_proxy_fix(app: Flask, *, variable: str = "TRUSTED_PROXY_HOPS") -> int:
+    """Local copy of awana_common.proxy, deliberately not imported.
+
+    The bank sits outside the company trust boundary and shares no code with
+    it: this image carries no shared package, no Node runtime, no SEAL worker
+    and no database driver. Importing the common package for fifteen lines
+    would trade that isolation for a saving that does not exist.
+
+    Off unless TRUSTED_PROXY_HOPS says a proxy is genuinely in front, because
+    X-Forwarded-* is spoofable by anything that can reach the socket directly.
+    """
+    raw = (os.environ.get(variable) or "").strip()
+    if raw == "":
+        return 0
+    try:
+        hops = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{variable} must be an integer, got {raw!r}.") from exc
+    if hops <= 0:
+        return 0
+
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops, x_port=0, x_prefix=0
+    )
+    return hops
 
 
 class ConfigError(RuntimeError):

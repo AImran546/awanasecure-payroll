@@ -51,7 +51,7 @@ from typing import Any
 
 import requests
 from flask import Blueprint, current_app, jsonify, request
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 
 from app import keystore, signers, reports
 from app.models import (
@@ -167,22 +167,49 @@ def _require_service_token() -> None:
 
 @health_bp.get("/health")
 def health():
-    """Liveness plus which key version is currently active. No key bytes."""
-    status = "ok"
+    """Liveness, plus what this service can currently do. No key bytes.
+
+    The three states are kept apart on purpose, because an orchestrator uses
+    this to decide whether to start anything that depends on us:
+
+      * database unreachable            -> 503, genuinely not serving
+      * reachable, schema not migrated  -> 200, "pending"
+      * reachable and migrated          -> 200, with the active key version
+
+    Collapsing the middle case into 503 deadlocks a fresh deployment: the
+    schema is created by a migration job, the job cannot run until the stack is
+    up, and the stack will not come up until this endpoint says 200.
+    """
     active: dict[str, Any] | None = None
+    schema = "ready"
     database = "ok"
+    status = "ok"
+
+    session = db_session()
     try:
-        version = keystore.active_version(db_session())
-        active = keystore.version_summary(version) if version is not None else None
+        # Connectivity first, and on its own. This is the only condition that
+        # justifies reporting the service as not serving.
+        session.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001 - health must answer even when the DB is down
         database = "unavailable"
         status = "degraded"
+    else:
+        try:
+            version = keystore.active_version(session)
+            active = keystore.version_summary(version) if version is not None else None
+            if active is None:
+                schema = "no-active-key"
+        except Exception:  # noqa: BLE001 - almost always "not migrated yet"
+            session.rollback()
+            schema = "pending-migration"
+
     return (
         jsonify(
             {
                 "service": "awanasecure-decryption-service",
                 "status": status,
                 "database": database,
+                "schema": schema,
                 "packing_version": PACKING_VERSION,
                 "active_key_version": active,
             }
