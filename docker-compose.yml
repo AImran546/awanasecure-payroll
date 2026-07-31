@@ -164,7 +164,16 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        VITE_API_BASE_URL: "${VITE_API_BASE_URL-}"
+        # Deliberately NOT ${VITE_API_BASE_URL}. That variable exists in .env
+        # for `npm run dev`, where Vite serves on 5173 and the API is a
+        # separate origin on 8001. Inheriting it here bakes http://127.0.0.1:8001
+        # into the production bundle, so a visitor's browser tries to reach
+        # port 8001 on *their own machine* and every request fails.
+        #
+        # Empty selects same-origin mode, which is the whole point of the nginx
+        # proxy below. Override with FRONTEND_API_BASE_URL only for a genuine
+        # split deployment.
+        VITE_API_BASE_URL: "${FRONTEND_API_BASE_URL-}"
     restart: unless-stopped
     networks: [awana]
     environment:

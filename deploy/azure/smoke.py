@@ -50,6 +50,43 @@ def main() -> int:
             print(f"     FAIL {label} {detail}")
 
     print(f"\n   target: {base}")
+
+    # Check what the browser is actually served, before testing the API the
+    # browser is supposed to call. An earlier deployment passed every API check
+    # while being completely unusable: the bundle had http://127.0.0.1:8001
+    # baked in, so a visitor's browser tried to reach port 8001 on their own
+    # machine. Testing the API directly cannot see that.
+    import re
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"{base}/", timeout=60) as response:
+            index = response.read().decode("utf-8", "replace")
+        assets = re.findall(r'src="(/assets/[^"]+\.js)"', index)
+        injected: list[str] = []
+        for asset in assets:
+            with urllib.request.urlopen(f"{base}{asset}", timeout=120) as response:
+                body = response.read().decode("utf-8", "replace")
+            # Vite replaces import.meta.env.VITE_API_BASE_URL with a string
+            # literal at build time, and api.ts immediately calls .trim() on it.
+            # Match that literal specifically: the file also contains the
+            # localhost default as unreachable fallback code, and flagging that
+            # would be a false positive.
+            injected += [
+                value
+                for value in re.findall(r'"([^"]*)"\.trim\(\)', body)
+                if re.match(r"https?://", value)
+            ]
+        check(
+            "the bundle was built for same-origin",
+            not injected,
+            f"API base baked in as {injected} -- the browser would call that host, "
+            "not the origin it was served from",
+        )
+        check("the page ships at least one script bundle", bool(assets), str(assets))
+    except Exception as error:  # noqa: BLE001
+        check("the served bundle could be inspected", False, str(error))
+
     session = Session.open()
     try:
         # ---- the full workflow ------------------------------------------
