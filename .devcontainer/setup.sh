@@ -12,8 +12,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 printf '\n== Python tooling ==\n'
 python -m pip install --quiet --upgrade pip
-python -m pip install --quiet -r services/api/requirements.txt
+# services/api/requirements.txt starts with `-e ../common`, which pip resolves
+# relative to the *working directory*, not to the requirements file. Installing
+# from inside services/api is what makes that path mean what it says.
 python -m pip install --quiet -e services/common
+(cd services/api && python -m pip install --quiet -r requirements.txt)
 python -m pip install --quiet pytest requests python-dotenv
 
 printf '\n== SEAL worker dependencies ==\n'
