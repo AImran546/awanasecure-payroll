@@ -86,11 +86,23 @@ docker compose run --rm api alembic upgrade head
 docker compose run --rm api python /app/scripts/seed.py
 ```
 
-> Not executed on the machine this prototype was verified on: virtualisation is
-> disabled there, so the Docker Linux engine cannot start. The Compose file and
-> all four Dockerfiles are complete and shipped; the evidence for the blocker is
-> in [`docs/evidence/environment-report.md`](docs/evidence/environment-report.md).
-> Option B is the fully verified path.
+> Verified in a GitHub Codespace, since virtualisation is disabled on the
+> original development machine (evidence:
+> [`docs/evidence/environment-report.md`](docs/evidence/environment-report.md)).
+> All five images build, all six containers reach healthy, and a full payroll
+> cycle runs through them. Running it for the first time found four real
+> defects, listed in [`docs/limitations.md`](docs/limitations.md) §1.
+>
+> On a fresh database, migrate before the dependent services need the schema:
+>
+> ```bash
+> docker compose up -d postgres decryption-service
+> docker compose exec decryption-service python /app/scripts/migrate.py --bank
+> docker compose up -d
+> docker compose exec api alembic upgrade head
+> docker compose exec api python /app/scripts/seed.py --employees 10 --period 2026-07
+> docker compose exec api python /app/scripts/register_signers.py
+> ```
 
 ### Option B: native, no Docker
 

@@ -44,13 +44,41 @@ Windows wheel, and there is no Linux VM available to host one.
 
 | Requirement | Status |
 |---|---|
-| Docker Compose + service Dockerfiles | **Written and shipped**, not executed here. `docker-compose.yml`, four service Dockerfiles and the postgres init script are complete. `docker compose config` cannot even be validated without a daemon. |
+| Docker Compose + service Dockerfiles | **Written, shipped and now executed** — in a GitHub Codespace, which is a Linux VM with Docker. All five images build and all six containers reach healthy. See "What running it actually found" below. |
 | PostgreSQL | **Real, and used for every test and benchmark.** `scripts/local_postgres.py` provisions official PostgreSQL 17.10 binaries into `.localdb/` and runs a server on port 55432 with no admin rights and no container. |
 | Server-side HE on Microsoft SEAL | **Real.** See §4 of the security architecture for the interoperability decision. |
 | TenSEAL specifically | **Not exercised.** `services/he-engine/app/backends/tenseal_backend.py` exists for Linux deployments and is selected with `HE_BACKEND=tenseal`. It has not run here and is not claimed to work. |
 
 If you have virtualisation available, `docker compose up --build` is the intended
 path and `HE_BACKEND=tenseal` becomes testable.
+
+### What running it actually found
+
+Four defects that could not have surfaced on a machine without Docker. They are
+recorded because "the Compose file was never executed" was a real gap, and this
+is what was hiding in it:
+
+1. **All three Python images failed to build.** Their `requirements.txt` begins
+   with `-e ../common`, which pip resolves against the working directory rather
+   than the requirements file. The Dockerfiles ran pip from `/app`, so the path
+   pointed at a non-existent `/common`.
+2. **The bank simulator crash-looped.** Adding `ProxyFix` had made it import
+   `awana_common`, but that image deliberately carries no shared package — it
+   sits outside the company trust boundary. The helper is now local to it.
+3. **A fresh deployment could never start.** The decryption service returned 503
+   whenever it could not read a key version, which on an unmigrated database
+   means "not migrated yet". Compose waits for it to be healthy before starting
+   dependents, so the schema could never be created. Connectivity and schema
+   readiness are now separate signals.
+4. **The SEAL worker would not start in the images.** They installed Node 20,
+   which does not implement the finalised WebAssembly exception-handling
+   proposal, so `--experimental-wasm-exnref` is a fatal "bad option" rather than
+   a no-op. This was invisible locally, where Node 24 accepts the flag. The
+   bridge now probes the runtime for what it supports, and the two images
+   carrying a SEAL worker moved to Node 22.
+
+After those fixes: five images build, six containers healthy, and a complete
+payroll cycle runs end to end through the containerised services.
 
 ---
 
