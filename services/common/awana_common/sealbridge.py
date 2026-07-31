@@ -51,6 +51,40 @@ def _node_executable() -> str:
     return found
 
 
+#: Cached across bridges: the probe costs a process spawn and the answer cannot
+#: change while this interpreter is alive.
+_WASM_FLAGS: list[str] | None = None
+
+
+def _node_wasm_flags(node: str) -> list[str]:
+    """Flags this Node build needs to load the SEAL WebAssembly module.
+
+    node-seal 7 is compiled against the finalised WebAssembly exception-handling
+    proposal. Node 22 gates that behind --experimental-wasm-exnref; Node 24 has
+    it on by default and Node 20 does not implement it at all, where passing the
+    flag is a fatal "bad option" rather than a no-op.
+
+    Rather than pin a Node version and hope every deployment agrees, ask the
+    runtime in front of us what it accepts.
+    """
+    global _WASM_FLAGS
+    if _WASM_FLAGS is not None:
+        return _WASM_FLAGS
+
+    candidate = ["--experimental-wasm-exnref"]
+    try:
+        probe = subprocess.run(  # noqa: S603 - fixed argv
+            [node, *candidate, "-e", "0"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        _WASM_FLAGS = candidate if probe.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        _WASM_FLAGS = []
+    return _WASM_FLAGS
+
+
 class SealBridge:
     """Thread-safe request/response channel to one SEAL worker process."""
 
@@ -81,11 +115,8 @@ class SealBridge:
                 f"SEAL worker not found at {self.worker_path}. "
                 "Run `npm install` inside services/sealbridge."
             )
-        argv = [
-            _node_executable(),
-            "--experimental-wasm-exnref",
-            str(self.worker_path),
-        ]
+        node = _node_executable()
+        argv = [node, *_node_wasm_flags(node), str(self.worker_path)]
         if self.allow_secret_key:
             argv.append("--allow-secret-key")
         if self.allow_keygen:

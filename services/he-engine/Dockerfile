@@ -18,7 +18,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    NODE_MAJOR=20
+    NODE_MAJOR=22
 
 # The SEAL worker is a Node process, so this image needs a Node runtime.
 RUN apt-get update \

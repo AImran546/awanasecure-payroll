@@ -66,6 +66,11 @@ services:
       APP_ENV: ${APP_ENV:-development}
       PYTHONUNBUFFERED: "1"
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-awana}:${POSTGRES_PASSWORD}@postgres:5432/${BANK_POSTGRES_DB:-awana_bank}
+      # The same database under the name scripts/migrate.py --bank expects, so
+      # the documented migration command works inside this container without
+      # the caller having to know that "the bank database" is simply
+      # DATABASE_URL from in here.
+      BANK_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-awana}:${POSTGRES_PASSWORD}@postgres:5432/${BANK_POSTGRES_DB:-awana_bank}
       BANK_KEK: ${BANK_KEK:?BANK_KEK must be set in .env}
       SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN must be set in .env}
       BANK_SIM_URL: http://bank-sim:8004
