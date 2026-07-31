@@ -38,7 +38,8 @@ WORKDIR /app
 COPY services/common /app/services/common
 COPY services/he-engine/requirements.txt /app/services/he-engine/requirements.txt
 RUN python -m pip install --upgrade pip \
- && python -m pip install -r /app/services/he-engine/requirements.txt
+ && cd /app/services/he-engine \
+ && python -m pip install -r requirements.txt
 
 COPY --from=seal /seal /app/services/sealbridge
 COPY services/he-engine /app/services/he-engine

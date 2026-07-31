@@ -36,7 +36,8 @@ WORKDIR /app
 COPY services/common /app/services/common
 COPY services/decryption-service/requirements.txt /app/services/decryption-service/requirements.txt
 RUN python -m pip install --upgrade pip \
- && python -m pip install -r /app/services/decryption-service/requirements.txt
+ && cd /app/services/decryption-service \
+ && python -m pip install -r requirements.txt
 
 COPY --from=seal /seal /app/services/sealbridge
 COPY services/decryption-service /app/services/decryption-service

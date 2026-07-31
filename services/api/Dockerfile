@@ -18,7 +18,8 @@ COPY services/common /app/services/common
 COPY services/api/requirements.txt /app/services/api/requirements.txt
 
 RUN python -m pip install --upgrade pip \
- && python -m pip install -r /app/services/api/requirements.txt
+ && cd /app/services/api \
+ && python -m pip install -r requirements.txt
 
 COPY services/api /app/services/api
 COPY scripts /app/scripts
