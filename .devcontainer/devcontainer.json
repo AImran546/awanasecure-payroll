@@ -40,11 +40,20 @@
   // Only the frontend is ever made public. The other services talk to each
   // other over the private compose network and are deliberately not published
   // to the host, so there is nothing here to forward.
+  //
+  // `visibility` is declared because Codespaces resets a forwarded port to
+  // private whenever the listening container is recreated -- which happens on
+  // every `docker compose up -d frontend`. The symptom is a 302 to a GitHub
+  // sign-in page for anyone but the owner, which reads as "the site is down".
+  // Note this attribute is applied when a codespace is created or rebuilt; to
+  // fix a port on an already-running one, use
+  //   gh codespace ports visibility 5173:public -c <name>
   "forwardPorts": [5173],
   "portsAttributes": {
     "5173": {
-      "label": "AwanaSecure portal (make this one public)",
-      "onAutoForward": "notify"
+      "label": "AwanaSecure portal",
+      "onAutoForward": "notify",
+      "visibility": "public"
     }
   },
 
