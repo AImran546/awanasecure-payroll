@@ -68,11 +68,16 @@ def stack_up() -> dict[str, bool]:
 def live_stack(stack_up: dict[str, bool]) -> None:
     missing = sorted(name for name, ok in stack_up.items() if not ok)
     if missing:
-        pytest.skip(
+        message = (
             "the live stack is not running: "
             + ", ".join(missing)
             + ". Start it with `python scripts/dev.py up`."
         )
+        # CI sets REQUIRE_LIVE_STACK=1: there, a stack that is down must fail the
+        # check. Skipping would show a green tick for tests that never ran.
+        if os.environ.get("REQUIRE_LIVE_STACK") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
 
 
 @pytest.fixture(scope="session")

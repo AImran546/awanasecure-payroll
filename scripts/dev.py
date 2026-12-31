@@ -222,6 +222,10 @@ def start_all(include_frontend: bool) -> int:
             stdout=handle,
             stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
+            # On Linux and WSL2 `down` signals the whole process group. Without a
+            # session of its own, a service shares the group of the shell that
+            # ran `up`, and stopping it would take that shell down as well.
+            start_new_session=not IS_WINDOWS,
         )
         processes.append((spec, process))
         running[spec.name] = process.pid

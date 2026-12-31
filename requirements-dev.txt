@@ -1,0 +1,4 @@
+# Tools used by CI and local checks. Not installed in any service image.
+pip-audit==2.10.1
+pytest==9.2.0
+ruff==0.17.8

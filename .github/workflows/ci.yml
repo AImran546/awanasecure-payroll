@@ -1,0 +1,239 @@
+# Runs on every pull request, and again on the default branch after a merge.
+#
+# Branch rules require only the last job, "CI passed". It succeeds only when
+# every job above it did, so adding a job here (and to its `needs` list) makes
+# that job mandatory without touching the repository settings.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, deploy/cloud-hosting]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.11" # same as the service images
+  NODE_VERSION: "24" # the SEAL tests use --test-isolation, which needs Node 24
+
+jobs:
+  backend:
+    name: Backend (Flask services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            services/*/requirements.txt
+      - name: Install
+        run: |
+          # `-e ../common` resolves against the working directory, hence the cd.
+          (cd services/api && python -m pip install -r requirements.txt)
+          (cd services/decryption-service && python -m pip install -r requirements.txt)
+          python -m pip install -r services/bank-sim/requirements.txt -r requirements-dev.txt
+      - name: Lint
+        run: ruff check --select E9,F services scripts tests bench
+      - name: Payroll calculation tests (EPF, SOCSO, EIS, PCB)
+        run: python -m pytest tests/test_payroll_calculations.py -q
+      - name: Known vulnerabilities in Python packages
+        run: pip-audit --local --skip-editable
+
+  frontend:
+    name: Frontend (React + TypeScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
+      - name: Known vulnerabilities in npm packages
+        run: npm audit --audit-level=high
+
+  encryption:
+    name: Homomorphic encryption (CKKS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            services/*/requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: services/sealbridge/package-lock.json
+      - name: Microsoft SEAL worker tests
+        working-directory: services/sealbridge
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm audit --audit-level=high
+      - name: HE engine tests
+        working-directory: services/he-engine
+        run: |
+          python -m pip install -r requirements.txt -r ../../requirements-dev.txt
+          python -m pytest -q
+
+  integration:
+    name: Full system (PostgreSQL + all services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: awana
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: awana_payroll
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U awana -d awana_payroll"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # Exists only inside this job's database container.
+      POSTGRES_USER: awana
+      POSTGRES_PASSWORD: ci-throwaway
+      POSTGRES_DB: awana_payroll
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            services/*/requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: services/sealbridge/package-lock.json
+      - name: Install
+        run: |
+          (cd services/api && python -m pip install -r requirements.txt)
+          (cd services/decryption-service && python -m pip install -r requirements.txt)
+          python -m pip install -r services/bank-sim/requirements.txt -r requirements-dev.txt
+          (cd services/sealbridge && npm ci --no-audit --no-fund)
+      - name: Create the second database and fresh secrets
+        env:
+          PGHOST: 127.0.0.1
+          PGPASSWORD: ci-throwaway
+        run: |
+          sh scripts/postgres-init.sh
+          python scripts/generate_secrets.py --write --db-password "$POSTGRES_PASSWORD" 2>/dev/null
+      - name: Migrate and seed synthetic employees
+        run: |
+          python scripts/migrate.py
+          python scripts/seed.py --employees 10 --period 2026-07 > /dev/null
+      - name: Start all services
+        run: |
+          python scripts/dev.py up --no-frontend
+          python scripts/register_signers.py
+      - name: End-to-end, security and decryption-boundary tests
+        env:
+          REQUIRE_LIVE_STACK: "1"
+        run: python -m pytest tests -q -ra
+      - name: Keep service logs when something failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: service-logs
+          path: logs/
+          retention-days: 7
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build all five images
+        run: |
+          # Compose refuses to parse the file until every secret has a value.
+          python3 scripts/generate_secrets.py --write 2>/dev/null
+          docker compose build
+
+  repository:
+    name: Leaked secrets and workflow files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # a secret deleted in a later commit is still leaked
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum --check
+          echo "${ACTIONLINT_SHA256}  actionlint.tgz" | sha256sum --check
+          tar xzf gitleaks.tgz gitleaks
+          tar xzf actionlint.tgz actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Scan every commit for passwords and keys
+        run: gitleaks git . --redact --verbose
+      - name: Check workflow files
+        run: actionlint
+
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [backend, frontend, encryption, integration, docker, repository]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || exit 1
+          done

@@ -7,11 +7,10 @@ it.
 Where a requirement is only partly satisfied, the row says so and links to
 [`limitations.md`](limitations.md) rather than claiming completion.
 
-Test counts at the time of writing: **121 passed and 1 xfailed**
-(`pytest tests/`), **16 passed** for the HE engine in isolation, and
-**7 passed** for Microsoft SEAL (`npm test` in `services/sealbridge`) — 144
-tests. The `xfail` is a genuine hardening gap found by the boundary suite and
-recorded in [`limitations.md`](limitations.md) §2, not a skipped test.
+Test counts at the time of writing: **123 passed** (`pytest tests/`),
+**16 passed** for the HE engine in isolation, and **7 passed** for Microsoft
+SEAL (`npm test` in `services/sealbridge`): 146 tests. CI runs all of them on
+every pull request.
 Benchmarks for 10, 50 and 100 employees are in
 [`../bench/results/baseline/benchmark.md`](../bench/results/baseline/benchmark.md).
 

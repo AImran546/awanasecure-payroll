@@ -1,4 +1,8 @@
-# AwanaSecure Payroll
+# Homomorphic Encryption HR Payroll System
+
+[![CI](https://github.com/AImran546/homomorphic-encryption-hr-payroll-system/actions/workflows/ci.yml/badge.svg)](https://github.com/AImran546/homomorphic-encryption-hr-payroll-system/actions/workflows/ci.yml)
+
+**AwanaSecure Payroll.** How to make a change: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 A homomorphic-encryption-based HR payroll system for Malaysian SMEs, built as the
 PSM 2 prototype for **Homomorphic-Encryption-Based HR Salary Calculation System**
@@ -221,11 +225,9 @@ cd services/sealbridge && npm test && cd ../..
 | `tests/test_zz_rate_limiting.py` | 2 | throttling and account lockout (runs last: it exhausts the login window) |
 | `services/he-engine/tests/` | 16 | the evaluation tier in isolation |
 
-Current result: **121 passed, 1 xfailed** (cross-service), **16 passed**
-(HE engine) and **7 passed** (Microsoft SEAL) — 144 tests.
-
-The single `xfail` is a real hardening gap the boundary tests found, recorded
-rather than hidden: see [`docs/limitations.md`](docs/limitations.md) §2.
+Current result: **123 passed** (cross-service), **16 passed** (HE engine) and
+**7 passed** (Microsoft SEAL): 146 tests. CI runs all of them on every pull
+request. The SEAL tests need Node 24.
 
 Frontend type checking and build:
 

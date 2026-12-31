@@ -1,0 +1,44 @@
+# Making a change
+
+The default branch, `deploy/cloud-hosting`, is protected. Every change goes
+through a pull request, and it can only be merged when CI is green.
+
+```bash
+git switch deploy/cloud-hosting && git pull
+git switch -c feature/short-name      # or fix/short-name, docs/short-name
+# edit files
+git add -A
+git commit -m "Say what this change does"
+git push -u origin feature/short-name
+```
+
+Open the pull request from the link that `git push` prints, wait for CI, merge.
+
+## What CI checks
+
+| Job | Checks |
+|---|---|
+| Backend | Python lint, payroll calculation tests, vulnerable packages |
+| Frontend | ESLint, TypeScript, production build, vulnerable packages |
+| Homomorphic encryption | CKKS round trip, wrong key, tampering, HE engine |
+| Full system | PostgreSQL and all four services, then the end-to-end and security tests |
+| Docker | all five images build |
+| Repository | leaked secrets in any commit, workflow file errors |
+| CI passed | green only when every job above is green |
+
+CodeQL also scans each pull request. Its findings are in the Security tab.
+
+## Run the same checks locally
+
+Needs Python 3.11+ and Node 24. Set up once with the README, then:
+
+```bash
+pip install -r requirements-dev.txt
+ruff check --select E9,F services scripts tests bench
+(cd frontend && npm run lint && npm run typecheck && npm run build)
+(cd services/sealbridge && npm test)
+python scripts/dev.py up --no-frontend
+python -m pytest tests -q
+```
+
+Never commit `.env`. It is ignored by git, and CI fails if a secret slips in.
