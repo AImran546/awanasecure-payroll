@@ -1,10 +1,16 @@
 # Making a change
 
-The default branch, `deploy/cloud-hosting`, is protected. Every change goes
-through a pull request, and it can only be merged when CI is green.
+```
+feature/short-name  --pull request-->  staging  --pull request-->  deploy/cloud-hosting
+     your work                       try it here                    finished version
+```
+
+CI runs on both pull requests. Merge only when "CI passed" is green.
+
+## 1. Work goes to staging
 
 ```bash
-git switch deploy/cloud-hosting && git pull
+git switch staging && git pull
 git switch -c feature/short-name      # or fix/short-name, docs/short-name
 # edit files
 git add -A
@@ -12,7 +18,14 @@ git commit -m "Say what this change does"
 git push -u origin feature/short-name
 ```
 
-Open the pull request from the link that `git push` prints, wait for CI, merge.
+Open a pull request into `staging`. Check that the base branch says `staging`:
+GitHub suggests the default branch.
+
+## 2. Staging goes to the finished version
+
+When staging works, open a pull request from `staging` into
+`deploy/cloud-hosting`. Use "Create a merge commit", not squash, or the two
+branches drift apart. Do not delete `staging` afterwards.
 
 ## What CI checks
 
