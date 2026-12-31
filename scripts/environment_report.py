@@ -176,7 +176,7 @@ def render_markdown(report: dict[str, object], summary: dict[str, bool]) -> str:
         lines += [
             f"### `{name}`",
             "",
-            f"```console",
+            "```console",
             f"$ {entry['command']}",
             str(entry["output"]) or "(no output)",
             "```",

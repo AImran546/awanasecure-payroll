@@ -1,0 +1,5 @@
+# Keep LF everywhere: Windows line endings break the shell scripts that run
+# inside the Linux containers.
+* text=auto eol=lf
+*.png binary
+*.wasm binary

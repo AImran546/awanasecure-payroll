@@ -8,7 +8,6 @@ their own batches because they deliberately break things.
 from __future__ import annotations
 
 import base64
-import os
 import secrets
 from decimal import Decimal
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import time
 
 import pytest
 import requests
@@ -42,15 +43,21 @@ def test_account_lockout_survives_the_correct_password(live_stack, credentials):
             },
         )
 
+        # One more than MAX_LOGIN_FAILURES (5). Staying under the 10-per-minute
+        # login limit is what lets this test reach the lockout at all; if an
+        # earlier test already used up the window, wait for the next one.
         failures = 0
-        for _ in range(12):
+        give_up_at = time.monotonic() + 75
+        while failures < 6:
             response = requests.post(
                 f"{API}/api/v1/auth/login",
                 json={"username": username, "password": "wrong-on-purpose"},
                 timeout=30,
             )
             if response.status_code == 429:
-                pytest.skip("the shared rate limit fired before the lockout threshold")
+                assert time.monotonic() < give_up_at, "the login limit never reopened"
+                time.sleep(5)
+                continue
             failures += 1
 
         client = PortalClient()

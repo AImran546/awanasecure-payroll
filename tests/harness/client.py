@@ -31,6 +31,13 @@ from awana_common.signing import sign_payload, unwrap_signing_key
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_API = os.environ.get("API_URL", "http://127.0.0.1:8001")
 
+# Login and step-up share a real "10 per minute" limit. On a fast machine the
+# suite reaches it, so the client waits for the window to reopen instead of
+# failing. The limit itself is never relaxed for tests; test_zz_rate_limiting
+# calls the endpoint directly to prove it still fires.
+THROTTLED_PATHS = ("/api/v1/auth/login", "/api/v1/auth/step-up")
+THROTTLE_WAIT_SECONDS = 75
+
 
 class ApiError(RuntimeError):
     def __init__(self, status: int, code: str, message: str, body: Any = None) -> None:
@@ -92,9 +99,15 @@ class PortalClient:
     def request(self, method: str, path: str, **kwargs) -> Any:
         url = path if path.startswith("http") else f"{self.base_url}{path}"
         headers = {**self._headers(method), **kwargs.pop("headers", {})}
-        response = self.session.request(
-            method, url, headers=headers, timeout=self.timeout, **kwargs
-        )
+        give_up_at = time.monotonic() + THROTTLE_WAIT_SECONDS
+        while True:
+            response = self.session.request(
+                method, url, headers=headers, timeout=self.timeout, **kwargs
+            )
+            throttled = response.status_code == 429 and url.endswith(THROTTLED_PATHS)
+            if not throttled or time.monotonic() >= give_up_at:
+                break
+            time.sleep(5)
         if response.status_code == 204 or not response.content:
             return None
         try:

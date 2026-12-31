@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example key-version id in a docstring. It is a label, not a key."
+condition = "AND"
+paths = ['''services/decryption-service/app/routes\.py$''']
+regexes = ['''kv-20260726-a1b2c3d4''']
