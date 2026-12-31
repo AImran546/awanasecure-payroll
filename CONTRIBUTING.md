@@ -1,7 +1,7 @@
 # Making a change
 
 ```
-feature/short-name  --pull request-->  staging  --pull request-->  deploy/cloud-hosting
+feature/short-name  --pull request-->  staging  --pull request-->  main
      your work                       try it here                    finished version
 ```
 
@@ -19,12 +19,12 @@ git push -u origin feature/short-name
 ```
 
 Open a pull request into `staging`. Check that the base branch says `staging`:
-GitHub suggests the default branch.
+GitHub suggests `main`.
 
 ## 2. Staging goes to the finished version
 
 When staging works, open a pull request from `staging` into
-`deploy/cloud-hosting`. Use "Create a merge commit", not squash, or the two
+`main`. Use "Create a merge commit", not squash, or the two
 branches drift apart. Do not delete `staging` afterwards.
 
 ## What CI checks

@@ -1,4 +1,4 @@
-# Runs on every pull request, and again on staging and the default branch after a merge.
+# Runs on every pull request, and again on staging and main after a merge.
 #
 # Branch rules require only the last job, "CI passed". It succeeds only when
 # every job above it did, so adding a job here (and to its `needs` list) makes
@@ -8,7 +8,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, staging, deploy/cloud-hosting]
+    branches: [main, staging]
   workflow_dispatch:
 
 permissions:
